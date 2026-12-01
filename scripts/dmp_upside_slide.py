@@ -11,7 +11,7 @@ A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
 E = 914400
 # ---------------- numbers
 DF = [0.881, 0.752, 0.627, 0.522, 0.436, 0.391]          # implied discount factors of the deck (Appendix 3)
-MONTHS = [9, 12, 12, 12, 12, 3]                          # start Apr 2027, 60 months
+MONTHS = [5.818, 12, 12, 12, 12, 3]                      # FE screens working, month-equivalents: electricity line of '21 ФЭ_мес' (Jun 23%, Jul 58%, Aug 2027 – Mar 2032 100%)
 TAX = 0.25
 MM, SALES, UPL, GM = 428, 9e6, 0.006, 0.235              # e-mail: +0.6% RTO, 9 mn sales / MM / month, gross margin 23.5%
 rto_m = MM * SALES * UPL; mar_m = rto_m * GM
@@ -21,11 +21,12 @@ SHARE = 329.065053 / 2123.0                              # RA outside KU / DI re
 CK = 155.1 / 582.4                                       # СК payouts / base budgets 2026 (СК model)
 ra = sum(REV) * SHARE; ra_net = ra * (1 - CK)
 npv2 = sum(r * SHARE * (1 - CK) * (1 - TAX) * d for r, d in zip(REV, DF))
-NPV3 = 115                                               # NPV of non-KU income already in base (estimate from Appendix 3)
+NS = [6.8, 26.8, 46.8, 66.8, 86.8, 106.8 * 3 / 12]        # non-supplier income in the model (slide 4: 6.8 in 2027, +20 a year; end Mar 2032) = FE 214.5 + DSB 46.2
+NPV3 = sum(n * (1 - TAX) * d for n, d in zip(NS, DF))     # share of base NPV 135.5 (video cameras 25.9 are non-KU but not non-suppliers)
 TOTAL = npv1 + npv2
 f0 = lambda v: f'{v:,.0f}'.replace(',', ' ')
 f1 = lambda v: f'{v:,.1f}'.replace(',', ' ').replace('.', ',')
-print('npv1 %.1f npv2 %.1f total %.1f ra %.1f net %.1f share %.4f ck %.4f' % (npv1, npv2, TOTAL, ra, ra_net, SHARE, CK))
+print('npv1 %.1f npv2 %.1f total %.1f ra %.1f net %.1f share %.4f ck %.4f ns %.1f npv3 %.1f' % (npv1, npv2, TOTAL, ra, ra_net, SHARE, CK, sum(NS), NPV3))
 # ---------------- helpers
 def lang(t): return 'ru-RU' if re.search('[А-Яа-яЁё]', t) else 'en-US'
 def run(t, sz, b=False, col='000000'):
@@ -70,7 +71,7 @@ set_text(ph[10], f'Upside сверх модели: ещё +{f0(TOTAL)} млн NP
 set_text([x for x in s.shapes if x.name == 'Подзаголовок'][0], 'Эффекты проектов Instore, которые не вошли в базовый NPV +135,5 млн, и вклад непоставщиков, который в нём уже есть')
 tb = ph[17].text_frame._txBody
 for p_ in tb.findall(qn('a:p')): tb.remove(p_)
-for line in ['NPV – после налога 25%, WACC 20%, старт апрель 2027, 60 мес., как в модели. РТО: пилот ФЭ на ММ 2024 г., продажи и маржа ММ – оценка коммерческого контроллинга 2024 г.; ДШБ (+0,42%) не учтён – эффект не значим. РА: доля вне КУ в выручке DI за 10М 2026; СК – средняя по базе СК 2026. Непоставщики – оценка по приложению 3']:
+for line in ['NPV – после налога 25%, WACC 20%. РТО: пилот ФЭ на ММ 2024 г., по графику запуска ФЭ в модели; продажи и маржа ММ – коммерческий контроллинг; ДШБ (+0,42%) не значим. РА: доля вне КУ в выручке DI 10М 2026; СК – средняя по базе СК 2026. Непоставщики – слайд 4']:
     tb.append(etree.fromstring(f'<a:p xmlns:a="{A}"><a:r><a:rPr lang="ru-RU" dirty="0"/><a:t xml:space="preserve">{line}</a:t></a:r></a:p>'))
 tree = s.shapes._spTree
 sid = max(int(e.get('id')) for e in s._element.iter(qn('p:cNvPr'))) + 1
@@ -79,7 +80,7 @@ RED, GREY, DG = 'FF452C', '595959', 'BFBFBF'
 cards = [
     ('1. Рост РТО магазинов с ФЭ', f'+{f0(npv1)}', ' млн', f'NPV · +{f0(mar_m * 12 / 1e6)} млн валовой маржи в год', RED, RED),
     ('2. On-top РА через Магнит Маркет', f'+{f0(npv2)}', ' млн', f'NPV · +{f0(ra)} млн выручки за 2027–2032', RED, RED),
-    ('3. Доходы от непоставщиков', f'≈{NPV3}', ' млн', 'NPV · уже в базе 135,5 млн', GREY, DG),
+    ('3. Доходы от непоставщиков', f'≈{f0(NPV3)}', ' млн', 'NPV · уже в базе 135,5 млн', GREY, DG),
 ]
 for i, (lab, v, u, sub, col, line) in enumerate(cards):
     tree.append(shape(sid, f'Upside KPI {i+1}', X[i], int(1.19 * E), W, int(1.18 * E), [
@@ -90,9 +91,9 @@ bul = lambda t: para([run(t, 1200, False, '404040')], bullet=True, spc=400)
 hdr = lambda t, c: para([run(t, 1200, True, c)])
 texts = [
     [hdr('Как считали', RED),
-     bul('Пилот ФЭ на ММ: +0,6% РТО магазина. Эффект статистически значим и согласован с коммерческим контроллингом'),
+     bul('Пилот ФЭ на ММ: +0,6% РТО магазина. Эффект статистически значим и согласован с финконтроллингом'),
      bul(f'0,6% × 9 млн продаж ММ в месяц = 54 тыс. руб.; × валовая маржа 23,5% = 12,7 тыс. руб. на ММ в месяц'),
-     bul(f'428 ММ × 60 мес.: +{f1(rto_m * 60 / 1e9)} млрд РТО и +{f0(mar_m * 60 / 1e6)} млн валовой маржи'),
+     bul(f'428 ММ с запуска ФЭ (июнь–август 2027 г.) по март 2032 г.: +{f1(rto_m * sum(MONTHS) / 1e9)} млрд РТО и +{f0(mar_m * sum(MONTHS) / 1e6)} млн валовой маржи'),
      bul('Эффект для сети: в PL AdTech не попадает')],
     [hdr('Как считали', RED),
      bul('За 10М 2026 РА вне КУ принесли Digital Instore 329 млн из 2 123 млн выручки – 15,5%'),
@@ -101,8 +102,8 @@ texts = [
      bul('Деньги РА идут через Магнит Маркет, в базовой модели их нет')],
     [hdr('Уже в модели', GREY),
      bul('Доход непоставщиков: 6,8 млн в 2027 г. и +20 млн в год'),
-     bul('Всего вне КУ – 287 млн за 2027–2032: ФЭ 215 млн, ДШБ 46 млн, видеокамеры 26 млн'),
-     bul('Это около 115 млн из базового NPV 135,5 млн: главный драйвер эффекта'),
+     bul(f'Всего {f0(sum(NS))} млн за 2027–2032: ФЭ 215 млн, ДШБ 46 млн'),
+     bul(f'Это около {f0(NPV3)} млн из базового NPV 135,5 млн ({NPV3 / 135.5:.0%}): главный драйвер эффекта'),
      bul('Факт Digital Instore за 10М 2026: непоставщики – 137 млн')],
 ]
 for i, ps in enumerate(texts):
@@ -110,6 +111,14 @@ for i, ps in enumerate(texts):
 tot = f'Итого сверх модели: +{f0(TOTAL)} млн NPV – больше базового эффекта 135,5 млн'
 tree.append(shape(sid, 'Upside total', 365760, int(5.47 * E), 11457940, int(0.48 * E),
                   [para([run(tot, 1400, True, '000000')])], line=RED, anchor='ctr', ins=(152400, 45720)))
+# ---------------- executive summary (slide 2): upside as additional info, outside base NPV
+ex = p.slides[1]; et = ex.shapes._spTree
+esid = max(int(e.get('id')) for e in ex._element.iter(qn('p:cNvPr'))) + 1
+strip = para([run('Upside сверх NPV +135,5 млн (слайд 5):  ', 1200, True, '000000'),
+              run('рост РТО магазинов с ФЭ ', 1200, False, '404040'), run(f'+{f0(npv1)} млн', 1200, True, RED),
+              run('  ·  on-top РА через Магнит Маркет ', 1200, False, '404040'), run(f'+{f0(npv2)} млн', 1200, True, RED),
+              run('  ·  итого ', 1200, False, '404040'), run(f'+{f0(TOTAL)} млн NPV', 1200, True, RED)])
+et.append(shape(esid, 'Upside строка', 365760, int(6.50 * E), 11457940, int(0.28 * E), [strip], fill='F2F2F2', anchor='ctr', ins=(152400, 0)))
 # spelling language on the new slide
 for r in s._element.iter(qn('a:r')):
     t_ = r.find(qn('a:t')); rp = r.find(qn('a:rPr'))
