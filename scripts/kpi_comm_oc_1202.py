@@ -23,17 +23,18 @@ su_ku = {str(r[5]) for r in SU}
 PPX = [r for r in PP if str(r[15]) not in su_ku]                            # register rows not in СУВД
 grp = lambda rn: ('E-com' if str(rn).startswith('E-Commerce_Adtech') else 'М+' if 'М-плюс' in str(rn)
                   else 'AdTech' if str(rn).startswith('AdTech_') else 'не AdTech')
+# supplier flag: СУВД - column 'Направление' of the pivot; РР - external clients and storno without a supplier are non-suppliers
+su_flag = lambda r: 'N' if r[7] == 'Не поставщик' else 'S'
+pp_flag = lambda r: 'N' if r[0] == 'Внешние КА' or (r[0] == 'Сторно' and not r[4]) else 'S'
 SUVD, RR = collections.Counter(), collections.Counter()
-for r in SU: SUVD[grp(r[3])] += r[6] / 1e6
-for r in PPX: RR[grp(r[16])] += (r[11] or 0) / 1e6
+for r in SU: SUVD[grp(r[3])] += r[6] / 1e6; SUVD[(grp(r[3]), su_flag(r))] += r[6] / 1e6
+for r in PPX: RR[grp(r[16])] += (r[11] or 0) / 1e6; RR[(grp(r[16]), pp_flag(r))] += (r[11] or 0) / 1e6
 assert 'не AdTech' not in SUVD
 # E-com November for the KPI: suppliers / non-suppliers without M+ (M+ = register direction 'М+')
 ppk = {str(r[15]): r for r in PP}
 mp_su = sum(r[6] for r in SU if grp(r[3]) == 'E-com' and (ppk.get(str(r[9])) or [None])[0] == 'М+') / 1e6
-E_S = sum(r[6] for r in SU if grp(r[3]) == 'E-com' and r[7] == 'Поставщик') / 1e6 - mp_su \
-    + sum((r[11] or 0) for r in PPX if grp(r[16]) == 'E-com' and r[0] not in ('Внешние КА', 'М+')) / 1e6
-E_N = sum(r[6] for r in SU if grp(r[3]) == 'E-com' and r[7] == 'Не поставщик') / 1e6 \
-    + sum((r[11] or 0) for r in PPX if grp(r[16]) == 'E-com' and r[0] == 'Внешние КА') / 1e6
+E_S = SUVD[('E-com', 'S')] - mp_su + sum((r[11] or 0) for r in PPX if grp(r[16]) == 'E-com' and pp_flag(r) == 'S' and r[0] != 'М+') / 1e6
+E_N = SUVD[('E-com', 'N')] + RR[('E-com', 'N')]
 E_MP = mp_su + sum((r[11] or 0) for r in PPX if grp(r[16]) == 'E-com' and r[0] == 'М+') / 1e6
 assert abs(E_S + E_N + E_MP - SUVD['E-com'] - RR['E-com']) < 0.01
 print('СУВД', {k: round(v, 2) for k, v in SUVD.items()}, '| РР вне СУВД', {k: round(v, 2) for k, v in RR.items()})
@@ -79,6 +80,66 @@ for ri, (k, su, rr) in rows.items():
     put(t.cell(ri, 6), ('-' + num3(fc - tot)) if fc > tot else ('+' + num3(tot - fc)))
     res[k] = (fc, su, rr, tot)
     print(t.cell(ri, 0).text, '|', old, '->', [t.cell(ri, c).text for c in range(2, 7)])
+# supplier / non-supplier sub-rows under total, E-com and non-E-com
+D = pickle.load(open(MON, 'rb'))
+seg = lambda ks, m: sum(S[k]['fact'][m] for k in ks)
+FCS = {('total', 'S'): D['B'][('total', 'S')][10], ('total', 'N'): D['B'][('total', 'N')][10],
+       ('E-com', 'S'): seg((13, 14), 10), ('E-com', 'N'): seg((15, 16), 10)}
+OCS = {('total', 'S'): D['B'][('total', 'S')][9], ('total', 'N'): D['B'][('total', 'N')][9],
+       ('E-com', 'S'): seg((13, 14), 9), ('E-com', 'N'): seg((15, 16), 9)}
+for X in (FCS, OCS):
+    for g in 'SN': X[('AdTech', g)] = X[('total', g)] - X[('E-com', g)]
+assert abs(FCS[('total', 'S')] + FCS[('total', 'N')] - FC['total']) < 0.05 and abs(FCS[('E-com', 'S')] + FCS[('E-com', 'N')] - FC['E-com']) < 0.05
+for g in 'SN':
+    SUVD[('total', g)] = SUVD[('E-com', g)] + SUVD[('AdTech', g)]; RR[('total', g)] = RR[('E-com', g)] + RR[('AdTech', g)]
+for k in ('total', 'E-com', 'AdTech'):
+    assert abs(SUVD[(k, 'S')] + SUVD[(k, 'N')] - res[k][1]) < 0.01 and abs(RR[(k, 'S')] + RR[(k, 'N')] - res[k][2]) < 0.01, k
+trs = t._tbl.findall(qn('a:tr'))
+assert norm(t.cell(1, 7).text) == num(OCS[('total', 'S')] + OCS[('total', 'N')]) and norm(t.cell(2, 7).text) == num(OCS[('E-com', 'S')] + OCS[('E-com', 'N')])
+tmpl = trs[2]                                                              # E-com row as template, not bold
+for main_tr, k in ((trs[3], 'AdTech'), (trs[2], 'E-com'), (trs[1], 'total')):
+    for g, lab in (('N', 'Не поставщики'), ('S', 'Поставщики')):
+        tr = copy.deepcopy(tmpl)
+        main_tr.addnext(tr)
+        for rp in tr.iter(qn('a:rPr')): rp.set('b', '0')
+        tcs = tr.findall(qn('a:tc'))
+        fc, su, rr, oc = FCS[(k, g)], SUVD[(k, g)], RR[(k, g)], OCS[(k, g)]
+        tot = su + rr
+        vals = ['\u00a0\u00a0\u00a0' + lab, num3(fc), num3(su), num3(rr), num3(tot), f'{round(tot / fc * 100)}%',
+                ('-' + num3(fc - tot)) if fc > tot else ('+' + num3(tot - fc)), num3(oc)]
+        for tc_, v in zip(tcs, vals):
+            runs = list(tc_.iter(qn('a:r')))
+            runs[0].find(qn('a:t')).text = v
+            for r_ in runs[1:]: r_.getparent().remove(r_)
+        print(f'{k:7} {g}: fc {fc:7.1f} СУВД {su:7.1f} РР {rr:6.1f} итого {tot:7.1f} {tot / fc:5.0%} окт {oc:7.1f}')
+# borders of value cells: dashed line under the last row of each group (total, E-com, non-E-com, M+), none inside a group
+trs = t._tbl.findall(qn('a:tr'))
+labs = [''.join(x.text or '' for x in tr.findall(qn('a:tc'))[0].iter(qn('a:t'))) for tr in trs]
+DASH = copy.deepcopy(trs[[i for i, l in enumerate(labs) if l.strip() == 'E-com'][0]].findall(qn('a:tc'))[1].find(qn('a:tcPr')).find(qn('a:lnB')))
+assert DASH.find(qn('a:prstDash')) is not None and DASH.find(qn('a:prstDash')).get('val') == 'sysDash'
+def set_ln(tc_, side, dashed):
+    pr = tc_.find(qn('a:tcPr')); old = pr.find(qn(side))
+    if dashed: new = copy.deepcopy(DASH); new.tag = qn(side)
+    else: new = etree.fromstring(f'<a:{side[2:]} xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" w="0" cap="flat" cmpd="sng" algn="ctr"><a:noFill/></a:{side[2:]}>')
+    old.addprevious(new); pr.remove(old)
+last = len(trs) - 1
+for i in range(2, len(trs)):                                               # total row (1) keeps its own bottom line
+    sub_i = labs[i].startswith('\u00a0')
+    end = i == last or (sub_i and not labs[i + 1].startswith('\u00a0'))
+    for tc_ in trs[i].findall(qn('a:tc'))[1:]:
+        set_ln(tc_, 'a:lnB', end)
+    if i < last:
+        for tc_ in trs[i + 1].findall(qn('a:tc'))[1:]:
+            set_ln(tc_, 'a:lnT', end)
+for tc_ in trs[2].findall(qn('a:tc'))[1:]: set_ln(tc_, 'a:lnT', False)
+# row heights: header 0.60", main rows 0.42", sub-rows 0.36"
+gf3 = [sh for sh in s3.shapes if sh.has_table][0]
+H = []
+for i, tr in enumerate(t._tbl.findall(qn('a:tr'))):
+    lab = ''.join(x.text or '' for x in tr.findall(qn('a:tc'))[0].iter(qn('a:t')))
+    h = 548640 if i == 0 else (329184 if lab.startswith('\u00a0') else 384048)
+    tr.set('h', str(h)); H.append(h)
+gf3.height = sum(H)
 TOT = res['total'][3]
 set_title(s3, f'Прогноз по заведённым операциям ноябрь. В СУВД и РР на 02.12 = {num(TOT)} млн руб. = {round(TOT / FC["total"] * 100)}% прогноза'.replace(f'= {num(TOT)}', f'= {num3(TOT)}'))
 sub = [sh for sh in s3.shapes if sh.has_text_frame and sh.text_frame.text.startswith('Операции в СУВД')]
@@ -89,7 +150,7 @@ if sub:
     pr.runs[0]._r.find(qn('a:rPr')).set('lang', 'ru-RU')
 
 # ================= alternative E-com slide: November = preliminary data on 02.12
-D = pickle.load(open(MON, 'rb')); B, ADD = D['B'], D['ADD']
+B, ADD = D['B'], D['ADD']
 mp = ADD['mp_ecom']
 s4 = [x for x in p.slides if any(sh.name == 'E-com KPI and add-ons' for sh in x.shapes)][0]
 i4 = list(p.slides).index(s4)
