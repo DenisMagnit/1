@@ -62,6 +62,15 @@ for rc, ra, rp in ((6, 5, 2), (8, 7, 6), (10, 9, 8)):
         if d: print('rounding in v2:', LAB[rc - 2], 'col', c, f'{g(t4, rc, c)} vs {g(t4, rp, c)} + {g(t4, ra, c)}')
 assert g(t4, 3, 1) + g(t4, 4, 1) == g(t4, 2, 1)
 set_title(s4, ''.join(r.text for r in [x for x in sv.shapes if x.is_placeholder and x.has_text_frame and len(x.text_frame.text) > 5][0].text_frame.paragraphs[0].runs))
+# recompute the % columns of slide 4 from its numbers (v2 kept some percentages from the old numbers)
+def fix_pct(t, r, c, text, fill=None):
+    if norm(t.cell(r, c).text) != text:
+        print('slide 4 % fixed:', LAB[r - 2], 'col', c, norm(t.cell(r, c).text), '->', text); put(t.cell(r, c), text, fill)
+k2 = g(t4, 2, 4)
+for r in (2, 6, 8, 10): fix_pct(t4, r, 7, *pct(g(t4, r, 4), TG_E))
+fix_pct(t4, 3, 7, *pct(g(t4, 3, 4), g(t4, 3, 6)))
+for r in (5, 7, 9): n = round(g(t4, r, 4) / k2 * 100); fix_pct(t4, r, 8, f'{n:+d}%' if n else '0%')
+for r in (6, 8, 10): n = round((g(t4, r, 4) / k2 - 1) * 100); fix_pct(t4, r, 8, f'{n:+d}%' if n else '0%')
 for x in chg: print('slide 4', x)
 # ---------------- slide 5: same 10M column, Nov / Dec as they are
 s5, t5 = ecom_table(p, 'E-com KPI and add-ons 02.12')
