@@ -1,12 +1,12 @@
 """БДР AdTech 2027 (upload version): revenue 'Выручка от рекламных агентств' raised so that the year's
 'EBITDA после Сервисных услуг' = 500 000 тыс руб exactly. The increase is spread over months in proportion to the current
 monthly revenue (same seasonality); rounding remainder to December. Other rows unchanged.
-Usage: python3 -I bdr_2027_ebitda500.py IN.xlsx OUT_filled.xlsx   (then recalc and bdr_2027_upload.py)
+Usage: python3 -I bdr_2027_ebitda500.py IN.xlsx OUT_filled.xlsx [target, тыс руб]   (then recalc and bdr_2027_upload.py)
 """
 import sys, openpyxl
 from decimal import Decimal, ROUND_HALF_UP
 IN, OUT = sys.argv[1:3]
-TARGET = Decimal('500000')
+TARGET = Decimal(sys.argv[3]) if len(sys.argv) > 3 else Decimal('500000')
 wv = openpyxl.load_workbook(IN, data_only=True)['Итого']
 wb = openpyxl.load_workbook(IN); ws = wb['Итого']
 row = {(ws.cell(r, 3).value or '').strip(): r for r in range(4, ws.max_row + 1)}
