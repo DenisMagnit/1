@@ -29,6 +29,11 @@ for r in PBO: NV[(grp(r[7]), 'N' if r[6] == 'Не поставщики' else 'S'
 assert not NV[('не AdTech', 'S')] and not NV[('не AdTech', 'N')]
 # ---------------- master (Stress)
 wm = openpyxl.load_workbook(MASTER, read_only=True, data_only=True)
+import os
+SRCNAME = os.path.splitext(os.path.basename(MASTER))[0]
+NOV_LABEL = list(wm['10 PL'].iter_rows(min_row=3, max_row=3, min_col=5, max_col=16, values_only=True))[0][NOV]
+COST_NOV = 'предфакт мастера (корп. PL, метка «ПРЕД»)' if NOV_LABEL == 'ПРЕД' else 'прогноз мастера (предфакта расходов нет)'
+print('master', SRCNAME, 'Nov label', NOV_LABEL)
 SD = {r[0]: [x or 0 for x in r[19:31]] for r in wm['13 Для слайда'].iter_rows(min_row=8, max_row=32, max_col=31, values_only=True) if r[0]}
 adj = {r[1]: r[4:16] for r in wm['35 ADJ по сегментам'].iter_rows(min_row=1, max_row=20, max_col=16, values_only=True) if r[1]}
 ONE_C = adj[[k for k in adj if str(k).startswith('Прогноз 1С')][0]][NOV]
@@ -74,14 +79,14 @@ ws['L2'] = 'Предфакт'; ws['P3'] = '11m'; ws['P2'] = 'Факт + пред
 for r in range(4, 40):
     f = ws.cell(r, 16).value
     if isinstance(f, str) and f.startswith('=SUM(') and f.endswith(f'K{r})'): ws.cell(r, 16).value = f.replace(f'K{r})', f'L{r})')
-SRC = ('Источник: Master_AT_Oct_vF_Stress, лист «13 Для слайда», столбцы T:AE (янв–окт факт, дек прогноз). Ноябрь выручки — '
+SRC = (f'Источник: {SRCNAME}, лист «13 Для слайда», столбцы T:AE (янв–окт факт, дек прогноз). Ноябрь выручки — '
        'предфакт слайдов КПЭ: предварительный бонусный отчёт на 09.12 (лист «ПБО_Ноя» сводной 12.09) + доходы вне БиП (прогноз 1С мастера, 50,7). '
        'Доход на не наших РН в выручку не включён.')
 for a, txt in (('I5', SRC), ('J5', 'Ноябрь — предфакт: E-com по РН из бонусного отчёта (поставщики / не поставщики), база E-com — фикс мастера; '
                 'не E-com поставщики: база — прогноз мастера, остальное — инкремент; не поставщики не E-com — отчёт + 1С (все не поставщики).'),
-               ('I14', 'Источник: Master_AT_Oct_vF_Stress, «13 Для слайда»: PEX = строка 22, Other PEX = 23, Marketing (вкл. Direct cost) = 24, '
-                'Other OPEX = 25, IT = 26. Ноябрь расходов — прогноз мастера (предфакта расходов нет).'),
-               ('I21', 'Источник: Master_AT_Oct_vF_Stress, «13 Для слайда»: AT Platform = строка 29, Instore digital = 30. Ноябрь — прогноз.')):
+               ('I14', f'Источник: {SRCNAME}, «13 Для слайда»: PEX = строка 22, Other PEX = 23, Marketing (вкл. Direct cost) = 24, '
+                f'Other OPEX = 25, IT = 26. Ноябрь расходов — {COST_NOV}.'),
+               ('I21', f'Источник: {SRCNAME}, «13 Для слайда»: AT Platform = строка 29, Instore digital = 30. Ноябрь — прогноз.')):
     c = ws[a]; au = c.comment.author if c.comment else None
     c.comment = Comment(txt, au or 'AdTech'); c.comment.width, c.comment.height = 420, 160
 wp.save(PL_OUT)
