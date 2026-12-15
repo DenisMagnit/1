@@ -32,6 +32,7 @@ for i, row in enumerate(block):
         cell = ws.cell(2 + i, c); new = row[c - 1]
         if cell.value != new and not (isinstance(cell.value, (int, float)) and isinstance(new, (int, float)) and abs(cell.value - new) < 0.005):
             changed.append((2 + i, c)); cell.value = new
+wb.properties.creator = None; wb.properties.lastModifiedBy = None                 # no personal names in the deliverable
 wb.save(OUT)
 mon = [ws.cell(3, c).value for c in range(2, 14)]
 print('sent months unchanged:', [ws.cell(3, c).value for c in sent])
