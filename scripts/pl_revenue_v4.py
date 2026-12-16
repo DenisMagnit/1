@@ -3,7 +3,7 @@
 Revenue rows 5-12 (8 segments), every month Jan-Dec = master '13 Для слайда' rows 13-20, columns T:AE (млн, rounded to 0.01 as in
 the file). November is closed in the master (B6 = 11): final revenue by the split, incl. 1С. December = the master's forecast.
 Costs, Capex and all formulas are not touched. Headers: November and the 11-month column become 'Факт'.
-Usage: python3 -I pl_revenue_v4.py MASTER.xlsx PL_IN.xlsx PL_OUT.xlsx
+Usage: python3 -I pl_revenue_v4.py MASTER.xlsx PL_IN.xlsx PL_OUT.xlsx   (v4 16.12; v5 16.12 - 1С ММТ marked as non-suppliers)
 """
 import sys, openpyxl
 MASTER, PL_IN, PL_OUT = sys.argv[1:4]
@@ -24,7 +24,7 @@ for r in range(5, 13):
         new = round(v[c - 2] or 0, 2); old = ws.cell(r, c).value
         if abs((old or 0) - new) > 0.004: log.append((lab, ws.cell(3, c).value, old, new))
         ws.cell(r, c).value = new
-assert ws['L2'].value == 'Предфакт' and ws['P2'].value == 'Факт + предфакт'
+assert ws['L2'].value in ('Предфакт', 'Факт') and ws['P2'].value in ('Факт + предфакт', 'Факт')   # also re-run on an updated file
 ws['L2'] = 'Факт'; ws['P2'] = 'Факт'
 wb.properties.creator = None; wb.properties.lastModifiedBy = None
 wb.save(PL_OUT)
