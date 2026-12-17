@@ -3,8 +3,10 @@
 User, 17.12:
   * November fact from master v5. Sums not on РН AdTech for November will be finalised later: they are taken from the master
     (sheet 'Расшифровка' / risk rows) and every column with them gets the footnote «прогноз, данные на уточнении».
-  * December (slides 4-5): РР is taken as is, no run-rate (the registry now covers the whole month). СУВД run-rate =
-    СУВД × 31 / (16 − 4): the first 4 days of December in СУВД belong to November. No ×1,15 (not in the user's formula).
+  * December (slides 4-5): no run-rate - December as it is today: СУВД on 17.12 + РР outside СУВД on 16.12 (user, 17.12,
+    second round; the run-rate column of slide 4 and its footnote are removed). Fintech in the December column: 0 (nothing
+    confirmed in revenue yet); the plan column keeps +37.
+  * Commerce expectations for E-com in December (slides 4-5): suppliers 900, non-suppliers 199,2 млн (user, 17.12).
   * Slide 3: November fact against the forecast (FT) and against the preliminary reconciliation of 09.12.
 Jan-Oct and the December forecast on slides 1, 2, 6, 7 are not touched (values as on the slides): 11М = 10М + November,
 11+1 = 11М + December as shown. Instore packages 95 (July, on top) stay.
@@ -21,7 +23,7 @@ from pptx.oxml.ns import qn
 
 DECK, MASTER, SVOD, OC, OUT = sys.argv[1:6]
 NOV = 10
-K_RR = 31 / (16 - 4)
+PLAN_DEC = {'S': 900.0, 'N': 199.2}                                          # commerce expectations, E-com, December
 MO_PL = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь']
 # commerce targets by month, '2026 Plan AdTech' (Mads_Commercial); year sums = the slide (4 831 / 2 509 / 1 020 / 110 / 926 / 374)
 TGM = {'E-com': [170, 180, 325, 193, 280, 420, 455, 380, 445, 475, 648, 860],
@@ -275,53 +277,66 @@ set_text([sh for sh in s3.shapes if sh.name == 'TextBox 327'][0], 'Факт но
 # ================= slide 4: December, СУВД on 17.12 + РР on 16.12
 s4 = SL[3]; t4 = table(s4)
 assert [norm(t4.cell(r, 0).text) for r in range(1, 11)] == [norm(t3.cell(r, 0).text) for r in range(1, 11)]
+assert norm(t4.cell(0, 5).text).startswith('Ранрейт на полный декабрь')
+# run-rate column removed; its width goes evenly to the other data columns (table width unchanged)
+grid = t4._tbl.tblGrid; gcols = grid.findall(qn('a:gridCol')); w5 = int(gcols[5].get('w')); grid.remove(gcols[5])
+rest = [g for i, g in enumerate(gcols) if i not in (0, 5)]
+for i, g in enumerate(rest): g.set('w', str(int(g.get('w')) + w5 // len(rest) + (w5 % len(rest) if i == len(rest) - 1 else 0)))
+for tr in t4._tbl.findall(qn('a:tr')): tr.remove(tr.findall(qn('a:tc'))[5])
+t4 = table(s4)
+assert [norm(t4.cell(0, c).text) for c in (5, 7, 10)] == ['% от прогноза (ранрейт)', 'План коммерции (E-com)', 'Справочно: ноябрь по сверке (искл М+ и ФинТех)']
+for sh in [sh for sh in s4.shapes if sh.name == 'Сноска ранрейт']: sh._element.getparent().remove(sh._element)
+PL4 = {4: PLAN_DEC['S'] + PLAN_DEC['N'], 5: PLAN_DEC['S'], 6: PLAN_DEC['N']}
 res4 = {}
 for r, (gs, fs) in R4.items():
     fc, su, rr_ = num(t4.cell(r, 1)), dv(gs, fs, 'СУВД'), dv(gs, fs, 'РР')
-    tot, rr = su + rr_, su * K_RR + rr_
-    put(t4.cell(r, 2), fmt(su), sn=4); put(t4.cell(r, 3), fmt(rr_), sn=4); put(t4.cell(r, 4), fmt(tot), sn=4); put(t4.cell(r, 5), fmt(rr), sn=4)
-    put(t4.cell(r, 6), f'{round(rr / fc * 100)}%', sn=4); put(t4.cell(r, 7), fmt(rr - fc, sign=True), sn=4)
-    if norm(t4.cell(r, 8).text) != '-':
-        pl_ = num(t4.cell(r, 8))
-        put(t4.cell(r, 9), fpct(rr / pl_ - 1), sn=4); put(t4.cell(r, 10), fmt(rr - pl_, sign=True), sn=4)
-    put(t4.cell(r, 11), fmt(fn(gs, fs)), sn=4)
-    res4[r] = (fc, su, rr_, tot, rr)
+    tot = su + rr_
+    put(t4.cell(r, 2), fmt(su), sn=4); put(t4.cell(r, 3), fmt(rr_), sn=4); put(t4.cell(r, 4), fmt(tot), sn=4)
+    put(t4.cell(r, 5), f'{round(tot / fc * 100)}%', sn=4); put(t4.cell(r, 6), fmt(tot - fc, sign=True), sn=4)
+    assert (norm(t4.cell(r, 7).text) != '-') == (r in PL4), r
+    if r in PL4:
+        pl_ = PL4[r]
+        put(t4.cell(r, 7), fmt(pl_), sn=4); put(t4.cell(r, 8), fpct(tot / pl_ - 1), sn=4); put(t4.cell(r, 9), fmt(tot - pl_, sign=True), sn=4)
+    put(t4.cell(r, 10), fmt(fn(gs, fs)), sn=4)
+    res4[r] = (fc, su, rr_, tot, PL4.get(r))
 hdr(t4.cell(0, 2), 'СУВД на 17.12'); hdr(t4.cell(0, 3), 'РР вне СУВД на 16.12')
-hdr(t4.cell(0, 5), 'Ранрейт на полный декабрь* ', 'СУВД × 31/12 + РР')
-hdr(t4.cell(0, 11), 'Справочно: ноябрь, факт ', '(мастер, вкл 1С)')
+hdr(t4.cell(0, 5), '% от прогноза'); hdr(t4.cell(0, 6), 'Откл. от прогноза')
+hdr(t4.cell(0, 8), 'Откл. от плана, %'); hdr(t4.cell(0, 9), 'Откл. от плана, млн')
+hdr(t4.cell(0, 10), 'Справочно: ноябрь, факт ', '(мастер, вкл 1С)')
 tot4 = res4[1]
-set_text(title(s4), f'Декабрь. Прогноз по заведённым операциям. В СУВД и РР на 17.12 = {fmt(tot4[3])} млн руб. = {round(tot4[3] / tot4[0] * 100)}% прогноза')
+set_text(title(s4), f'Декабрь. В СУВД и РР на 17.12 = {fmt(tot4[3])} млн руб. = {round(tot4[3] / tot4[0] * 100)}% прогноза')
 set_text([sh for sh in s4.shapes if sh.name == 'TextBox 327'][0], 'СУВД на 17.12 и реестр РР вне СУВД на 16.12 против прогноза')
-set_text([sh for sh in s4.shapes if sh.name == 'Сноска ранрейт'][0],
-         '* Ранрейт = СУВД × 31/12 (из 16 дней декабря первые 4 дня в СУВД относятся к ноябрю) + РР вне СУВД без ранрейта (реестр заполнен на весь декабрь)')
 # ================= slide 5: E-com 11+1
 s5 = SL[4]; t5 = table(s5)
 L5 = [norm(t5.cell(r, 0).text) for r in range(15)]
 assert L5[2:5] == ['E-com: основной КПЭ (без М+ и финтех)', 'Поставщики', 'Не поставщики'] and L5[6] == '+ М+ поставщики (РН E-com)'
 assert L5[7] == 'E-com с М+' and L5[11] == '+ Финтех подтверждённый в выручке' and L5[12] == 'E-com с М+ и финтехом'
 e_s, e_n = FN[('E-com', 'S')], FN[('E-com', 'N')]
-d_s, d_n = dv(('E-com',), 'S', 'СУВД') * K_RR + dv(('E-com',), 'S', 'РР'), dv(('E-com',), 'N', 'СУВД') * K_RR + dv(('E-com',), 'N', 'РР')
-assert abs(d_s - res4[5][4]) < 1e-9 and abs(d_n - res4[6][4]) < 1e-9
-ft_dec = num(t5.cell(11, 3)); assert ft_dec == num(t5.cell(11, 4)) == 37
+d_s, d_n = dv(('E-com',), 'S', 'СУВД') + dv(('E-com',), 'S', 'РР'), dv(('E-com',), 'N', 'СУВД') + dv(('E-com',), 'N', 'РР')
+assert abs(d_s + d_n - res4[4][3]) < 1e-9
+ft_dec = num(t5.cell(11, 4)); assert ft_dec == num(t5.cell(11, 3)) == 37                  # fintech in the plan column: kept
 NOV5 = {3: e_s, 4: e_n, 6: mp_ecom, 8: e_s + mp_ecom, 9: e_n, 11: fintech, 13: e_s + mp_ecom, 14: e_n + fintech}
-DEC5 = {3: d_s, 4: d_n, 6: 0.0, 8: d_s, 9: d_n, 11: ft_dec, 13: d_s, 14: d_n + ft_dec}
+DEC5 = {3: d_s, 4: d_n, 6: 0.0, 8: d_s, 9: d_n, 11: 0.0, 13: d_s, 14: d_n}                       # as it is on 17.12
+PLN5 = {3: PLAN_DEC['S'], 4: PLAN_DEC['N'], 6: 0.0, 8: PLAN_DEC['S'], 9: PLAN_DEC['N'], 11: ft_dec, 13: PLAN_DEC['S'], 14: PLAN_DEC['N'] + ft_dec}
 for tr, (a, b) in {2: (3, 4), 7: (8, 9), 12: (13, 14)}.items():
-    NOV5[tr] = NOV5[a] + NOV5[b]; DEC5[tr] = DEC5[a] + DEC5[b]
+    NOV5[tr] = NOV5[a] + NOV5[b]; DEC5[tr] = DEC5[a] + DEC5[b]; PLN5[tr] = PLN5[a] + PLN5[b]
 res5 = {}
 for r in NOV5:
     sign = r in (6, 11)
-    b10, dpl = num(t5.cell(r, 1)), num(t5.cell(r, 4))
+    b10, dpl = num(t5.cell(r, 1)), PLN5[r]
     y_rr, y_pl = b10 + NOV5[r] + DEC5[r], b10 + NOV5[r] + dpl
     put(t5.cell(r, 2), fmt(NOV5[r], sign), sn=5); put(t5.cell(r, 3), fmt(DEC5[r], sign) if (DEC5[r] or not sign) else '0', sn=5)
+    put(t5.cell(r, 4), fmt(dpl, sign) if (dpl or not sign) else '0', sn=5)
     put(t5.cell(r, 5), fmt(y_rr, sign), sn=5); put(t5.cell(r, 6), fmt(y_pl, sign), sn=5)
     if norm(t5.cell(r, 8).text) != '-':
         tgt = num(t5.cell(r, 8))
         for c, x in ((9, y_rr / tgt - 1), (10, y_pl / tgt - 1)): put(t5.cell(r, c), fpct(x), colour(x), sn=5)
     res5[r] = (b10, NOV5[r], DEC5[r], dpl, y_rr, y_pl)
 hdr(t5.cell(0, 0), '11+1 2026, млн руб.')
-regroup(t5, 0, [(1, 2, 'Факт', 1), (3, 4, 'Прогноз', 2), (5, 6, 'Факт + прогноз', 5), (9, 10, '11+1 vs таргет', 9)])
-for c, txt in ((2, 'Ноя, факт'), (3, 'Дек, ранрейт (СУВД × 31/12 + РР)'), (5, '11+1, дек ранрейт'), (6, '11+1, дек план')): hdr(t5.cell(1, c), txt)
-set_text(title(s5), f'E-com 11+1: КПЭ {fmt(res5[2][4])} млн с декабрём по ранрейту, {fmt(res5[2][5])} млн – по плану коммерции; '
+regroup(t5, 0, [(1, 2, 'Факт', 1), (3, 4, 'Декабрь', 2), (5, 6, 'Факт + декабрь', 5), (9, 10, '11+1 vs таргет', 9)])
+for c, txt in ((2, 'Ноя, факт'), (3, 'Дек, СУВД + РР на 17.12'), (4, 'Дек, план коммерции'), (5, '11+1, дек на 17.12'), (6, '11+1, дек план'),
+               (9, 'дек на 17.12'), (10, 'дек план')): hdr(t5.cell(1, c), txt)
+set_text(title(s5), f'E-com 11+1: КПЭ {fmt(res5[2][4])} млн с декабрём на 17.12, {fmt(res5[2][5])} млн – по плану коммерции; '
                     f'с М+ и финтехом – до {fmt(max(res5[12][4], res5[12][5]))} млн руб.')
 # ================= language of every run (CLAUDE.md), file properties without names
 for sl in p.slides:
@@ -340,7 +355,7 @@ for k in NB: print(f'  {str(k):24} {f1(NB[k]):>9} {f1(NR[k]):>8} {f1(NW[k]):>9}'
 print('BU 11М', {k: round(v, 1) for k, v in BU[11].items()}); print('Targets 11М', {k: round(v, 1) for k, v in TG11.items()})
 print('FinTech Nov', round(fintech, 2), 'M+ e-com Nov', round(mp_ecom, 2))
 print('slide 3 (fc, prelim, fact):', {r: tuple(round(x, 1) for x in v) for r, v in res3.items()})
-print('slide 4 (fc, СУВД, РР, total, rr):', {r: tuple(round(x, 1) for x in v) for r, v in res4.items()})
-print('slide 5 (10М, Nov, Dec rr, Dec plan, 11+1 rr, 11+1 plan):', {r: tuple(round(x, 1) for x in v) for r, v in res5.items()})
+print('slide 4 (fc, СУВД, РР, total, plan):', {r: tuple(None if x is None else round(x, 1) for x in v) for r, v in res4.items()})
+print('slide 5 (10М, Nov, Dec 17.12, Dec plan, 11+1 17.12, 11+1 plan):', {r: tuple(round(x, 1) for x in v) for r, v in res5.items()})
 print('changed cells:', len(log), collections.Counter(s for s, _, _ in log))
 print('saved', OUT)
