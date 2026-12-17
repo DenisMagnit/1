@@ -4,9 +4,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import ssl
 import time
 from html import escape
+from pathlib import Path
 
+import certifi
 import httpx
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
@@ -63,6 +66,16 @@ def dashboard_keyboard() -> InlineKeyboardMarkup:
     ]])
 
 
+def ssl_context(extra_ca: Path | None) -> ssl.SSLContext:
+    """Стандартные корневые сертификаты + (по желанию) дополнительный, например Минцифры."""
+    ctx = ssl.create_default_context(cafile=certifi.where())
+    if extra_ca:
+        if not extra_ca.exists():
+            raise SystemExit(f"EXTRA_CA_FILE не найден: {extra_ca}")
+        ctx.load_verify_locations(cafile=str(extra_ca))
+    return ctx
+
+
 class App:
     def __init__(self, settings: Settings):
         self.s = settings
@@ -70,6 +83,7 @@ class App:
         self.storage = Storage(settings.db_path)
         self.http = httpx.AsyncClient(
             timeout=httpx.Timeout(20.0), follow_redirects=True, proxy=settings.http_proxy,
+            verify=ssl_context(settings.extra_ca_file),
             headers={"User-Agent": settings.user_agent, "Accept-Language": "ru-RU,ru;q=0.9"})
         self.collector = Collector(self.route, self.storage,
                                    build_sources(self.http, settings), settings.stations_path)

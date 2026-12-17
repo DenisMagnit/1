@@ -39,6 +39,9 @@ class Settings:
     tz_hours: int = 3
     enabled_sources: set[str] = field(default_factory=lambda: {"gdebenz", "lukoil"})
     http_proxy: str | None = None
+    # Дополнительный корневой сертификат для сайтов АЗС (PEM), например «Russian Trusted Root CA»
+    # Минцифры — им подписаны сайты ряда банков. Проверка TLS при этом остаётся включённой.
+    extra_ca_file: Path | None = None
     eval_interval_s: int = 120        # как часто пересчитывать для активных поездок
     location_min_interval_s: int = 45  # не чаще — пересчёт по новой точке
     active_trip_s: int = 4 * 3600     # сколько после последней точки поездка «активна»
@@ -60,6 +63,8 @@ class Settings:
         if os.environ.get("SOURCES"):
             s.enabled_sources = {x.strip() for x in os.environ["SOURCES"].split(",") if x.strip()}
         s.http_proxy = os.environ.get("SOURCES_PROXY") or None
+        if os.environ.get("EXTRA_CA_FILE"):
+            s.extra_ca_file = Path(os.environ["EXTRA_CA_FILE"])
         if os.environ.get("EVAL_INTERVAL_S"):
             s.eval_interval_s = int(os.environ["EVAL_INTERVAL_S"])
         return s
