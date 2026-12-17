@@ -35,8 +35,10 @@ for r in wb['10 PL'].iter_rows(min_row=4, max_row=95, max_col=36, values_only=Tr
     elif r[1] == 'Gross Revenue': rev['Gross'] = m(4, 16); bu['Gross'] = m(24, 36)
     elif r[0] == 'Риск' and r[1] == 'Выручка': risk[r[3]] = m(4, 16)
 sg = {r[1]: [x or 0 for x in r[2:14]] for r in wb['12 Сегменты'].iter_rows(min_row=59, max_row=67, max_col=14, values_only=True)}
-PL = [r for r in wb['Расш_PL (вход)'].iter_rows(min_row=2, values_only=True) if isinstance(r[2], (int, float)) and r[3] == 'Ноябрь']
-UO = [r for r in wb['Расшифровка'].iter_rows(min_row=12, values_only=True) if isinstance(r[5], (int, float)) and r[2] == 'ноябрь' and r[1] == 'Не РН AdTech, отражено в БиП']
+MOS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь']
+PLA = [r for r in wb['Расш_PL (вход)'].iter_rows(min_row=2, values_only=True) if isinstance(r[2], (int, float))]
+UOA = [r for r in wb['Расшифровка'].iter_rows(min_row=12, values_only=True) if isinstance(r[5], (int, float)) and r[1] == 'Не РН AdTech, отражено в БиП']
+PL = [r for r in PLA if r[3] == 'Ноябрь']; UO = [r for r in UOA if r[2] == 'ноябрь']
 E11 = list(wb['11a Еком'].iter_rows(min_row=1, max_row=38, min_col=2, max_col=9, values_only=True))
 e11 = {r[0]: r[1:] for r in E11[30:36] if r[0]}
 SEG = list(sd)[5:13]
@@ -54,6 +56,21 @@ NR = {'tS': sum(sg[k][10] for k in S_) - risk['М+'][10], 'tN': sum(sg[k][10] fo
       'd': uo(lambda r: r[7] == 'DMP'), 'o': uo(lambda r: r[7] == 'Online+DMP'), 'm': risk['М+'][10]}
 for D in (NB, NR):
     D['tT'] = D['tS'] + D['tN']; D['eT'] = D['eS'] + D['eN']; D['iT'] = D['iS'] + D['iN']; D['pk'] = 0.0
+def month(m):
+    """Base and non-RN for month m (0-based), independent of the build scripts."""
+    P_ = [r for r in PLA if r[3] == MOS[m]]; U_ = [r for r in UOA if r[2] == MOS[m].lower()]
+    a = lambda f: sum(r[2] for r in P_ if f(r)) / 1e6; u = lambda f: sum(r[5] for r in U_ if f(r)) / 1e6
+    mpm = rev['М+ поставщики'][m] + rev['М+ поставщики на РН Еком'][m]; pk = 95.0 if m == 6 else 0.0
+    b = {'tS': sum(sd[k][m] for k in S_) - mpm, 'tN': sum(sd[k][m] for k in N_), 'eS': a(lambda r: r[6] == 'Ecom' and r[5] == 'Поставщик'),
+         'eN': a(lambda r: r[6] == 'Ecom' and r[5] == 'Не поставщик'), 'iS': a(lambda r: r[4] == 'Digital Instore' and r[5] == 'Поставщик'),
+         'iN': a(lambda r: r[4] == 'Digital Instore' and r[5] == 'Не поставщик'), 'd': a(lambda r: r[4] == 'DMP'), 'o': a(lambda r: r[4] == 'Online+DMP'), 'm': mpm, 'pk': pk}
+    q = {'tS': sum(sg[k][m] for k in S_) - risk['М+'][m], 'tN': sum(sg[k][m] for k in N_), 'eS': u(lambda r: r[7] == 'E-comm' and r[3] == 'Поставщики'),
+         'eN': u(lambda r: r[7] == 'E-comm' and r[3] == 'Не поставщики'), 'iS': u(lambda r: r[7] == 'Digital Instore' and r[3] == 'Поставщики'),
+         'iN': u(lambda r: r[7] == 'Digital Instore' and r[3] == 'Не поставщики'), 'd': u(lambda r: r[7] == 'DMP'), 'o': u(lambda r: r[7] == 'Online+DMP'), 'm': risk['М+'][m], 'pk': 0.0}
+    for D in (b, q): D['tT'] = D['tS'] + D['tN'] + D['pk']; D['eT'] = D['eS'] + D['eN']; D['iT'] = D['iS'] + D['iN'] + D['pk']
+    return b, q
+MB = [month(m) for m in range(11)]
+assert all(abs(MB[10][0][k] - NB[k]) < 1e-9 and abs(MB[10][1][k] - NR[k]) < 1e-9 for k in NB)
 ok(abs(NB['tT'] - (rev['Gross'][10] - mp)) < 0.01, 'Nov total != Gross - M+')
 ok(abs(sum(NR[k] for k in ('tS', 'tN')) + risk['М+'][10] - sum(v[10] for v in risk.values())) < 0.01, 'Nov risk != 10 PL risk')
 KEY = {2: 'tT', 3: 'tS', 4: 'tN', 5: 'eT', 6: 'eS', 7: 'eN', 8: 'iT', 9: 'iS', 10: 'iN', 11: 'pk', 12: 'd', 13: 'o', 14: 'm'}
@@ -81,13 +98,13 @@ def chk_dev(i, r, c, val, base, tag):
 for i, w in ((5, False), (6, True)):
     for r, k in KEY.items():
         lab = G[i][r][0]
-        for c in range(1, 11): ok(G[i][r][c] == G0[i][r][c], f's{i+1} {lab} month {c} changed')          # Jan-Oct untouched
         ok(G[i][r][12] == G0[i][r][12], f's{i+1} {lab} Dec changed')                                     # December forecast untouched
-        nov = NB[k] + (NR[k] if w else 0)
-        if k == 'pk': ok(G[i][r][11] == '-', f's{i+1} packages Nov'); continue
-        ok(near(v(i, r, 11), nov), f's{i+1} {lab} Nov {G[i][r][11]} vs {nov:.1f}')
-        ok(near(v(i, r, 14), v0(i, r, 14) + nov), f's{i+1} {lab} 11М {G[i][r][14]} vs {v0(i, r, 14) + nov:.1f}')
-        ok(near(v(i, r, 15), v0(i, r, 14) + nov + (v0(i, r, 12) or 0)), f's{i+1} {lab} 11+1')
+        mv = [MB[m][0][k] + (MB[m][1][k] if w else 0) for m in range(11)]                                 # Jan-Nov = master v5
+        for m in range(11):
+            if k == 'pk': ok(G[i][r][m + 1] == ('95' if m == 6 else '-'), f's{i+1} packages month {m + 1}'); continue
+            ok(near(v(i, r, m + 1), mv[m]), f's{i+1} {lab} month {m + 1}: {G[i][r][m + 1]} vs {mv[m]:.1f}')
+        ok(near(v(i, r, 14), sum(mv)), f's{i+1} {lab} 11М {G[i][r][14]} vs {sum(mv):.1f}')
+        ok(near(v(i, r, 15), sum(mv) + (v0(i, r, 12) or 0)), f's{i+1} {lab} 11+1')
         ms = sum(v(i, r, c) or 0 for c in range(1, 12)) + (95 if r in (2, 8) else 0) * 0
         ok(abs(ms - v(i, r, 14)) <= 6, f's{i+1} {lab} 11М vs sum of months {ms}')
     for c in list(range(1, 13)) + [14, 15]:                                                          # T = S + N (+ packages)
@@ -125,7 +142,11 @@ for r in wo['ПБО_Ноя'].iter_rows(min_row=3, values_only=True):
 gsum = lambda D, g, fs: sum(D[(x, f)] for x in (('E', 'A') if g == 'all' else (g,)) for f in fs)
 for r, (g, fs) in R4.items():
     lab = G[2][r][0]; fa, pre, fc = sum(FN[(g, f)] for f in fs), gsum(PV, g, fs), v0(2, r, 1)
-    ok(G[2][r][1] == G0[2][r][1] and G[2][r][7] == G0[2][r][7], f's3 {lab} forecast / October changed')
+    ok(G[2][r][1] == G0[2][r][1], f's3 {lab} forecast changed')
+    bo = MB[9][0]; mo_ = rev['М+ поставщики на РН Еком'][9]
+    oc = {('all', 'S'): bo['tS'], ('all', 'N'): bo['tN'], ('E', 'S'): bo['eS'] - mo_, ('E', 'N'): bo['eN'], ('M', 'S'): bo['m'], ('M', 'N'): 0}
+    oc[('A', 'S')], oc[('A', 'N')] = oc[('all', 'S')] - oc[('E', 'S')], oc[('all', 'N')] - oc[('E', 'N')]
+    ok(near(v(2, r, 7), sum(oc[(g, f)] for f in fs)), f's3 {lab} October {G[2][r][7]} vs master')
     ok(near(v(2, r, 2), pre) and near(v(2, r, 2), v0(2, r, 4)), f's3 {lab} reconciliation 09.12')
     ok(near(v(2, r, 4), fa), f's3 {lab} fact {G[2][r][4]} vs {fa:.1f}')
     ok(near(v(2, r, 3), fa - pre), f's3 {lab} difference')
@@ -158,8 +179,10 @@ for r, (g, fs) in R4.items():
 FT = e11['ФинТех']; NRE = e11['Доход e-com на не РН AdTech']; MK = e11['Маркировка на Еком по модели года']
 T5 = G[4]
 L = {T5[r][0]: r for r in range(len(T5)) if T5[r][0]}
-for r in (2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14):
-    ok(T5[r][1] == G0[4][r][1] and T5[r][8] == G0[4][r][8], f's5 {T5[r][0]} 10М / target changed')
+m10 = sum(rev['М+ поставщики на РН Еком'][:10]); s10 = lambda k: sum(MB[m][0][k] for m in range(10))
+for r, x in ((3, s10('eS') - m10), (4, s10('eN')), (6, m10), (8, s10('eS')), (9, s10('eN')), (11, sum(FT[:4])), (13, s10('eS')), (14, s10('eN') + sum(FT[:4]))):
+    ok(near(v(4, r, 1), x), f's5 {T5[r][0]} 10М {T5[r][1]} vs master {x:.1f}')
+for r in (2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14): ok(T5[r][8] == G0[4][r][8], f's5 {T5[r][0]} target changed')
 r_nr, r_mk, r_tot = L['+ Доход e-com на не РН AdTech*'], L['+ Маркировка на Еком по модели года'], L['E-com с дополнительным доходом']
 for c in (1, 2, 3, 4, 5, 6):
     g = lambda r: v(4, r, c) or 0
