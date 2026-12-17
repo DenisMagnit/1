@@ -8,7 +8,7 @@ User, 17.12:
     'plan vs forecast' deviations; slide 5: plan column, 11+1 by plan, deviations from the target.
  3) E-com revenue steps (slide 5) + the add-ons of master sheet '11a Еком' ('Дополнительный доход'): e-com income on non-RN
     AdTech and the year-model marking (December 280), total 'E-com с дополнительным доходом'. December add-ons go to both
-    December columns, as fintech (user: 37 in both). Fintech row kept (December 37; '11a Еком' has 39,3).
+    December columns, as fintech. Fintech in December = '11a Еком' 39,3 in both columns (user, 17.12; was 37).
 Usage: python3 -I kpi_comm_11_1_1217_v2.py USER_DECK.pptx MASTER_v5.xlsx SVOD_1217.xlsx OUT.pptx
 """
 import sys, re, copy, collections, openpyxl
@@ -115,7 +115,8 @@ assert L5[2] == 'E-com: основной КПЭ (без М+ и финтех)' an
 assert L5[11] == '+ Финтех подтверждённый в выручке' and L5[12] == 'E-com с М+ и финтехом' and L5[5] == L5[10] == ''
 assert [norm(t5.cell(1, c).text) for c in (1, 2, 3, 4, 5, 6, 8, 9, 10)] == ['10М', 'Ноя, факт', 'Дек, СУВД + РР на 17.12', 'Дек, план коммерции',
                                                                             '11+1, дек на 17.12', '11+1, дек план', '2026', 'дек на 17.12', 'дек план']
-ft_dec = num(t5.cell(11, 3)); assert ft_dec == num(t5.cell(11, 4)) == 37
+assert num(t5.cell(11, 3)) == num(t5.cell(11, 4)) == 37
+ft_dec = mD(FT)                                                                     # December fintech = '11a Еком' 39,3 (user, 17.12)
 assert num(t5.cell(11, 1)) == round(m10(FT)) and num(t5.cell(11, 2)) == round(mN(FT))           # fintech row = '11a Еком'
 # new rows: spacer, two add-ons (copies of the fintech row), total (copy of 'E-com с М+ и финтехом')
 tbl = t5._tbl; trs = tbl.findall(qn('a:tr'))
@@ -125,8 +126,8 @@ t5 = g5.table
 put(t5.cell(16, 0), f'+ {NR}*'); put(t5.cell(17, 0), f'+ {MK}'); put(t5.cell(18, 0), 'E-com с дополнительным доходом')
 # values
 nov = {3: fs - mp_ecom, 4: fn_, 6: mp_ecom, 11: mN(FT)}
-dec = {3: d_s, 4: d_n, 6: 0.0, 11: float(ft_dec)}
-pln = {3: PLAN['S'], 4: PLAN['N'], 6: 0.0, 11: float(ft_dec)}
+dec = {3: d_s, 4: d_n, 6: 0.0, 11: ft_dec}
+pln = {3: PLAN['S'], 4: PLAN['N'], 6: 0.0, 11: ft_dec}
 add = {16: (m10(NR), mN(NR), mD(NR), mD(NR)), 17: (m10(MK), mN(MK), mD(MK), mD(MK))}
 for D in (nov, dec, pln):
     D[8], D[9] = D[3] + D[6], D[4]; D[13], D[14] = D[8], D[9] + D[11]
