@@ -132,6 +132,7 @@ def test_plan_last_chance_and_opposite():
     assert plan.recommended.st.key == "yandex:a"
     text = dashboard(plan, ROUTE, 1080)
     assert "км 120" in text and "не хватит" in text
+    assert "2gis.ru/?m=" in text and "rtext=~" in text
 
 
 def test_plan_no_confirmed_alert_and_reverse_direction():

@@ -76,8 +76,11 @@ def _evidence(v: StationView) -> str:
 
 
 def nav_link(v: StationView) -> str:
-    """Маршрут до АЗС в Яндекс Картах/Навигаторе (откроется в приложении на телефоне)."""
-    return f'<a href="https://yandex.ru/maps/?rtext=~{v.st.lat:.6f},{v.st.lon:.6f}&amp;rtt=auto">маршрут</a>'
+    """Маршрут в Яндекс Картах/Навигаторе и карточка АЗС в 2ГИС (там наличие по оплатам Сбера)."""
+    lat, lon = v.st.lat, v.st.lon
+    route = f'<a href="https://yandex.ru/maps/?rtext=~{lat:.6f},{lon:.6f}&amp;rtt=auto">маршрут</a>'
+    gis = f'<a href="https://2gis.ru/?m={lon:.6f}%2C{lat:.6f}%2F17">2ГИС</a>'
+    return f"{route} · {gis}"
 
 
 def station_line(v: StationView, route: Route) -> str:
