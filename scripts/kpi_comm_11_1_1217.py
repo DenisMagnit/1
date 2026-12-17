@@ -4,8 +4,8 @@ User, 17.12:
   * November fact from master v5. Sums not on РН AdTech for November will be finalised later: they are taken from the master
     (sheet 'Расшифровка' / risk rows) and every column with them gets the footnote «прогноз, данные на уточнении».
   * December (slides 4-5): no run-rate - December as it is today: СУВД on 17.12 + РР outside СУВД on 16.12 (user, 17.12,
-    second round; the run-rate column of slide 4 and its footnote are removed). Fintech in the December column: 0 (nothing
-    confirmed in revenue yet); the plan column keeps +37.
+    second round; the run-rate column of slide 4 and its footnote are removed). Fintech in December: +37 in both columns
+    (on 17.12 and plan; user, 17.12).
   * Commerce expectations for E-com in December (slides 4-5): suppliers 900, non-suppliers 199,2 млн (user, 17.12).
   * Slide 3: November fact against the forecast (FT) and against the preliminary reconciliation of 09.12.
 Jan-Oct and the December forecast on slides 1, 2, 6, 7 are not touched (values as on the slides): 11М = 10М + November,
@@ -316,7 +316,7 @@ d_s, d_n = dv(('E-com',), 'S', 'СУВД') + dv(('E-com',), 'S', 'РР'), dv(('E
 assert abs(d_s + d_n - res4[4][3]) < 1e-9
 ft_dec = num(t5.cell(11, 4)); assert ft_dec == num(t5.cell(11, 3)) == 37                  # fintech in the plan column: kept
 NOV5 = {3: e_s, 4: e_n, 6: mp_ecom, 8: e_s + mp_ecom, 9: e_n, 11: fintech, 13: e_s + mp_ecom, 14: e_n + fintech}
-DEC5 = {3: d_s, 4: d_n, 6: 0.0, 8: d_s, 9: d_n, 11: 0.0, 13: d_s, 14: d_n}                       # as it is on 17.12
+DEC5 = {3: d_s, 4: d_n, 6: 0.0, 8: d_s, 9: d_n, 11: ft_dec, 13: d_s, 14: d_n + ft_dec}            # as it is on 17.12 + fintech 37 (user)
 PLN5 = {3: PLAN_DEC['S'], 4: PLAN_DEC['N'], 6: 0.0, 8: PLAN_DEC['S'], 9: PLAN_DEC['N'], 11: ft_dec, 13: PLAN_DEC['S'], 14: PLAN_DEC['N'] + ft_dec}
 for tr, (a, b) in {2: (3, 4), 7: (8, 9), 12: (13, 14)}.items():
     NOV5[tr] = NOV5[a] + NOV5[b]; DEC5[tr] = DEC5[a] + DEC5[b]; PLN5[tr] = PLN5[a] + PLN5[b]
