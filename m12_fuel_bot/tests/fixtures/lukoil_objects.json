@@ -1,0 +1,245 @@
+[
+ {
+  "GasStation": {
+   "GasStationId": 2612,
+   "Latitude": 55.793959,
+   "Longitude": 49.199325,
+   "StationNumber": "16001",
+   "RegionId": 1356,
+   "FederalLineId": null,
+   "ManagerFullName": null,
+   "Email": "",
+   "Phone": null,
+   "Fax": null,
+   "CompanyId": 88370,
+   "GasStationStatus": 1,
+   "Company": {
+    "CompanyId": 88370,
+    "Name": "\"ЛУКОЙЛ-Уралнефтепродукт\"",
+    "Address": null,
+    "Phone": "(3472) 36-78-03",
+    "Fax": "(3472) 36-78-03",
+    "Email": "e-mail@lukoil-ural.ru",
+    "DatabaseHomePageUrl": null,
+    "HomePageUrl": "http://lukoil.ru/lukoil-unp"
+   },
+   "Name": "АЗС № 16001",
+   "Address": "Россия, 420061, Республика Татарстан, г. Казань, ул. Космонавтов, соор. 48А",
+   "Street": "ул. Космонавтов",
+   "PostCode": "420061",
+   "City": "г. Казань",
+   "TwentyFourHour": false,
+   "HasStore": false,
+   "IconUrl": null,
+   "StationBusinessHours": {
+    "Days": [
+     {
+      "StartTime": "00:00:00",
+      "EndTime": "1.00:00:00"
+     },
+     {
+      "StartTime": "00:00:00",
+      "EndTime": "1.00:00:00"
+     },
+     {
+      "StartTime": "00:00:00",
+      "EndTime": "1.00:00:00"
+     },
+     {
+      "StartTime": "00:00:00",
+      "EndTime": "1.00:00:00"
+     },
+     {
+      "StartTime": "00:00:00",
+      "EndTime": "1.00:00:00"
+     },
+     {
+      "StartTime": "00:00:00",
+      "EndTime": "1.00:00:00"
+     },
+     {
+      "StartTime": "00:00:00",
+      "EndTime": "1.00:00:00"
+     }
+    ]
+   },
+   "StoreBusinessHours": null,
+   "StationPhotoUrl": null,
+   "BusinessHoursForClient": {
+    "BusinessHoursOwner": null,
+    "BusinessHours": null
+   },
+   "Advertisements": [],
+   "DisplayName": "АЗС №16001",
+   "DisplayNameOnly": "№16001",
+   "SellsOil": false,
+   "Services": [
+    {
+     "ServiceId": 149664,
+     "Name": "Подкачка шин",
+     "ServiceGroupId": 0,
+     "IconFileNameBase": "tyre.png",
+     "IconFileBaseUrl": "/Content/icons/{0}/tyre.png"
+    },
+    {
+     "ServiceId": 1422151,
+     "Name": "Пылесос",
+     "ServiceGroupId": 0,
+     "IconFileNameBase": "wac-cleaner.png",
+     "IconFileBaseUrl": "/Content/icons/{0}/wac-cleaner.png"
+    },
+    {
+     "ServiceId": 1500266,
+     "Name": "Пополнение счета мобильного телефона",
+     "ServiceGroupId": 0,
+     "IconFileNameBase": "money-mobile.png",
+     "IconFileBaseUrl": "/Content/icons/{0}/money-mobile.png"
+    },
+    {
+     "ServiceId": 3287120,
+     "Name": "Выдача наличных",
+     "ServiceGroupId": 0,
+     "IconFileNameBase": null,
+     "IconFileBaseUrl": null
+    }
+   ],
+   "PaymentTypes": [
+    {
+     "PaymentTypeId": 7,
+     "Name": "Банковские карты",
+     "IconFileNameBase": "VISAMasterCard.png",
+     "IconFileBaseUrl": "/Content/icons/{0}/VISAMasterCard.png"
+    },
+    {
+     "PaymentTypeId": 1001,
+     "Name": "Топливные карты ЛУКОЙЛ",
+     "IconFileNameBase": "Lukoil.png",
+     "IconFileBaseUrl": "/Content/icons/{0}/Lukoil.png"
+    },
+    {
+     "PaymentTypeId": 1601,
+     "Name": "Карты \"Халва\"",
+     "IconFileNameBase": null,
+     "IconFileBaseUrl": null
+    },
+    {
+     "PaymentTypeId": 1602,
+     "Name": "СБП",
+     "IconFileNameBase": null,
+     "IconFileBaseUrl": null
+    },
+    {
+     "PaymentTypeId": 1603,
+     "Name": "Оплата баллами ЛУКОЙЛ",
+     "IconFileNameBase": null,
+     "IconFileBaseUrl": null
+    }
+   ],
+   "Features": [
+    {
+     "FeatureId": 4,
+     "Name": "оживленная гор.магистраль"
+    }
+   ],
+   "Properties": [
+    {
+     "PropertyId": 4,
+     "Name": "Кафе",
+     "IconFileNameBase": "cafe.png",
+     "IconFileBaseUrl": "/Content/icons/{0}/cafe.png"
+    },
+    {
+     "PropertyId": 8,
+     "Name": "Скоростная ТРК",
+     "IconFileNameBase": "speed-trk.png",
+     "IconFileBaseUrl": "/Content/icons/{0}/speed-trk.png"
+    },
+    {
+     "PropertyId": 37,
+     "Name": "Горячий кофе",
+     "IconFileNameBase": null,
+     "IconFileBaseUrl": null
+    },
+    {
+     "PropertyId": 39,
+     "Name": "Парковка",
+     "IconFileNameBase": null,
+     "IconFileBaseUrl": null
+    }
+   ]
+  },
+  "Fuels": [
+   {
+    "GasStationId": 2612,
+    "FuelId": 17537,
+    "Price": null,
+    "CompanyPrice": null,
+    "CompanyPriceType": null,
+    "CurrencyIsoCode": null,
+    "Name": "АИ 92 ЭКТО",
+    "DisplayPrice": null,
+    "CurrencyDisplayName": null,
+    "IconFileBaseUrl": "/Content/icons/{0}/92-ecto.png",
+    "IconFileNameBase": "92-ecto.png",
+    "VolumeDisplayName": ""
+   },
+   {
+    "GasStationId": 2612,
+    "FuelId": 17538,
+    "Price": null,
+    "CompanyPrice": null,
+    "CompanyPriceType": null,
+    "CurrencyIsoCode": null,
+    "Name": "АИ 95 ЭКТО",
+    "DisplayPrice": null,
+    "CurrencyDisplayName": null,
+    "IconFileBaseUrl": "/Content/icons/{0}/95-ecto.png",
+    "IconFileNameBase": "95-ecto.png",
+    "VolumeDisplayName": ""
+   },
+   {
+    "GasStationId": 2612,
+    "FuelId": 18316,
+    "Price": null,
+    "CompanyPrice": null,
+    "CompanyPriceType": null,
+    "CurrencyIsoCode": null,
+    "Name": "АИ 95 ЕВРО",
+    "DisplayPrice": null,
+    "CurrencyDisplayName": null,
+    "IconFileBaseUrl": "/Content/icons/{0}/95-euro.png",
+    "IconFileNameBase": "95-euro.png",
+    "VolumeDisplayName": ""
+   },
+   {
+    "GasStationId": 2612,
+    "FuelId": 196919,
+    "Price": null,
+    "CompanyPrice": null,
+    "CompanyPriceType": null,
+    "CurrencyIsoCode": null,
+    "Name": "ДИЗЕЛЬ ЭКТО",
+    "DisplayPrice": null,
+    "CurrencyDisplayName": null,
+    "IconFileBaseUrl": "/Content/icons/{0}/dt-ecto.png",
+    "IconFileNameBase": "dt-ecto.png",
+    "VolumeDisplayName": ""
+   },
+   {
+    "GasStationId": 2612,
+    "FuelId": 1776324,
+    "Price": null,
+    "CompanyPrice": null,
+    "CompanyPriceType": null,
+    "CurrencyIsoCode": null,
+    "Name": "АИ 100 ЭКТО",
+    "DisplayPrice": null,
+    "CurrencyDisplayName": null,
+    "IconFileBaseUrl": "/Content/icons/{0}/100-ecto.png",
+    "IconFileNameBase": "100-ecto.png",
+    "VolumeDisplayName": ""
+   }
+  ],
+  "GasStationId": 2612
+ }
+]
