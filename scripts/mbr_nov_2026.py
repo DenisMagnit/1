@@ -1,22 +1,25 @@
 """MBR AdTech: October deck (user's AdTech_MBR_Oct_2026_1) -> November 2026 (user, 18.12).
 
-User: «похожие слайды бери из моей версии бизнес-ревью, остальное обнови по мастеру»; slide 7 (revenue by directions) is
-replaced by the two revenue-by-direction slides of the review (without / with non-RN AdTech).
+User: «похожие слайды бери из моей версии бизнес-ревью, остальное обнови по мастеру»; slide 7 (revenue by directions) stays
+in the MBR format (user, 18.12: «Слайд 7 MBR давай всё-таки версию из старого MBR сделаем») and is updated from the master.
 Slides of the result:
  1 title            - MBR slide 1: 'MBR Ноябрь 2026', date 'Декабрь 2026'
  2 KPI              - review slide 1 (as is)
  3 non-RN process   - MBR slide 3: non-RN AdTech for 11М from the master (November preliminary)
  4 EBITDA cards     - MBR slide 4: Ноябрь / 11М / 11+1 from Master_AT_Nov_v6 ('13 Для слайда' EBITDA, '12 Сегменты' 60-67 non-RN)
  5-6 PL month / YTD - review slides 2, 3 (as is)
- 7-8 directions     - review slides 4, 5 (as is)
- 9 revenue dynamics - review slide 10 (as is; replaces 'Обзор основных метрик')
-10 super-commission - MBR slide 9 (as is: not in the master, November fact and December forecast already there)
+ 7 directions       - MBR slide 7: Окт / Ноя / 11М / доля 11М - revenue in PL AdTech, non-RN AdTech, total income ('10 PL' projects
+                      with their 'на РН ...' rows, risk rows by direction); chart Jan-Nov; comment Nov vs Oct; non-RN note
+ 8 revenue dynamics - review slide 10 (as is; replaces 'Обзор основных метрик')
+ 9 super-commission - MBR slide 9 (as is: not in the master, November fact and December forecast already there)
 Review slides are copied with their charts, embedded workbooks, think-cell tags and OLE parts; the layout is mapped by name.
 Every text run gets the proofing language by its content (CLAUDE.md); author names removed from the properties.
 Usage: python3 -I mbr_nov_2026.py MBR_OCT.pptx REVIEW_NOV.pptx MASTER_v6.xlsx OUT.pptx
 """
-import sys, re, os, shutil, hashlib, tempfile, zipfile, subprocess, openpyxl
+import sys, re, os, io, copy, uuid, shutil, hashlib, tempfile, zipfile, subprocess, openpyxl
+from lxml import etree
 from pptx import Presentation
+from pptx.oxml.ns import qn
 
 MBR, BR, MASTER, OUT = sys.argv[1:5]
 SKILL = '/root/.claude/skills/synced/21dbc0c7-04e3-4e9b-9e7c-4a0943b4fd50_c35833a0-4a74-42e7-b608-a92271cb7453/pptx/scripts'
@@ -36,6 +39,30 @@ def sgn(v):
     n = int(abs(v) + 0.5); t = f'{n:,}'.replace(',', ' ')
     return ('+' if v > 0 and n else '-' if v < 0 and n else '') + t
 lang = lambda t: 'ru-RU' if re.search('[А-Яа-яЁё]', t) else 'en-US'
+# directions: '10 PL' projects + their 'на РН ...' rows; non-RN AdTech = risk rows by direction
+PL, RISK = {}, {}
+for r in wb['10 PL'].iter_rows(min_row=4, max_row=95, max_col=16, values_only=True):
+    mv = [(x or 0) / 1e6 if isinstance(x, (int, float)) else 0.0 for x in r[4:16]]
+    if r[0] == 'Revenue' and r[1] == 'Выручка': PL[r[3]] = mv
+    elif r[1] == 'Gross Revenue': PL['Gross'] = mv
+    elif r[0] == 'Риск' and r[1] == 'Выручка': RISK[r[3]] = mv
+DIR = {'APP': ['APP', 'APP на РН AdTech'], 'MIP': ['MIP'], 'Magnit Market': ['Magnit Market'], 'DMP+Analytics': ['DMP+ Analitycs'],
+       'DMP+Online': ['DMP+Online', 'DMP+Online на РН Еком'], 'Instore digital': ['Instore digital', 'Instore digital на РН Еком'],
+       'POSM': ['POSM', 'POSM на РН Еком'], 'Other': ['Other', 'Other на РН Еком'],
+       'Кроссформатные пакеты': ['Кроссформатные пакеты', 'Кроссформатные пакеты на РН Еком'], 'М+ поставщики': ['М+ поставщики', 'М+ поставщики на РН Еком']}
+RDIR = {'APP': 'APP', 'MIP': 'MIP', 'Magnit Market': 'Magnit Market', 'DMP+Analytics': 'DMP+ Analitycs', 'DMP+Online': 'DMP+Online',
+        'Instore digital': 'Instore digital', 'POSM': 'POSM', 'Other': 'Other', 'Кроссформатные пакеты': 'Кроссформатные пакеты', 'М+ поставщики': 'М+'}
+assert set(sum(DIR.values(), [])) == set(k for k in PL if k != 'Gross'), set(PL) ^ set(sum(DIR.values(), []))
+assert abs(sum(RISK['Сверка со сплитом'])) < 1e-9 and set(RDIR.values()) | {'Сверка со сплитом'} == set(RISK), set(RISK)
+D = {k: [sum(PL[p][m] for p in v) for m in range(12)] for k, v in DIR.items()}
+DR = {k: RISK[v] for k, v in RDIR.items()}
+assert all(abs(sum(D[k][m] for k in D) - PL['Gross'][m]) < 1e-6 and abs(sum(DR[k][m] for k in DR) - RT[m]) < 1e-6 for m in range(12))
+GROUPS = {'MIP и Magnit Market': ['MIP', 'Magnit Market'], 'М+': ['М+ поставщики'], 'DMP': ['DMP+Online', 'DMP+Analytics']}
+def dval(k, m, kind):                                                       # kind: 'pl' revenue in PL AdTech, 'nr' non-RN, 'tot' both
+    if k in ('Gross Revenue', 'Итого не РН AdTech', 'Общий доход'):
+        return {'pl': PL['Gross'][m], 'nr': RT[m], 'tot': PL['Gross'][m] + RT[m]}[kind]
+    ks = GROUPS.get(k, [k])
+    return sum((D[x][m] if kind != 'nr' else 0) + (DR[x][m] if kind != 'pl' else 0) for x in ks)
 
 # ======================= package work: import review slides into the MBR package
 W = tempfile.mkdtemp(); DM, DB = os.path.join(W, 'm'), os.path.join(W, 'b')
@@ -110,8 +137,7 @@ def import_slide(src_target):
         out.append(x)
     write_rels(os.path.join(DM, 'ppt/slides/_rels', n + '.rels'), out)
     return 'slides/' + n
-NEW = [MO[0], import_slide(BO[0]), MO[2], MO[3], import_slide(BO[1]), import_slide(BO[2]), import_slide(BO[3]), import_slide(BO[4]),
-       import_slide(BO[9]), MO[8]]
+NEW = [MO[0], import_slide(BO[0]), MO[2], MO[3], import_slide(BO[1]), import_slide(BO[2]), MO[6], import_slide(BO[9]), MO[8]]
 wr(os.path.join(DM, '[Content_Types].xml'), ct)
 prp = os.path.join(DM, 'ppt/_rels/presentation.xml.rels'); pr = rels(prp)
 tgt2id = {x['Target']: x['Id'] for x in pr}
@@ -138,7 +164,7 @@ with zipfile.ZipFile(TMP, 'w', zipfile.ZIP_DEFLATED) as z:
             z.write(p, a)
 
 # ======================= text edits (python-pptx)
-p = Presentation(TMP); SL = list(p.slides); assert len(SL) == 10
+p = Presentation(TMP); SL = list(p.slides); assert len(SL) == 9
 def shape(sl, name): return [sh for sh in sl.shapes if sh.name == name][0]
 def runs_of(sh): return [r for pa in sh.text_frame.paragraphs for r in pa.runs]
 def para_text(pa, text):
@@ -170,6 +196,85 @@ def card(head_sh, head_old, head, wo, w, nr, e, bu, r):
 card('TextBox 11', 'Октябрь 2026', 'Ноябрь 2026', 'TextBox 12', 'TextBox 14', 'TextBox 15', EB['mACT'], EB['mBU'], RT[NOV])
 card('TextBox 17', '10М 2026', '11М 2026', 'TextBox 18', 'TextBox 20', 'TextBox 21', EB['yACT'], EB['yBU'], sum(RT[:11]))
 card('TextBox 23', 'Прогноз 2026 (10+2)', 'Прогноз 2026 (11+1)', 'TextBox 24', 'TextBox 26', 'TextBox 27', EB['FY'], EB['BU'], sum(RT))
+# slide 7: revenue by direction (MBR format)
+s7 = SL[6]
+OCT, M11 = 9, range(11)
+def numt(v):                                                                # table format: (123) for negatives, '-' for zero
+    if abs(v) < 1e-9: return '-'
+    n = int(abs(v) + 0.5); t = f'{n:,}'.replace(',', ' ')
+    return f'({t})' if v < 0 and n else t
+def share(v, tot):
+    if abs(v) < 1e-9: return '-'
+    x = round(v / tot * 100); return '<1%' if x == 0 else f'{x}%'
+def put(cell, text):
+    rs = [r for pa in cell.text_frame.paragraphs for r in pa.runs]
+    if not rs:
+        p_ = cell.text_frame.paragraphs[0]._p; r_ = etree.SubElement(p_, qn('a:r')); etree.SubElement(r_, qn('a:rPr')); etree.SubElement(r_, qn('a:t'))
+        end = p_.find(qn('a:endParaRPr'))
+        if end is not None: p_.remove(end); p_.append(end)
+        rs = [r for pa in cell.text_frame.paragraphs for r in pa.runs]
+    rs[0].text = text
+    for r in rs[1:]: r._r.getparent().remove(r._r)
+TB = {'Google Shape;326;p48': ('Выручка в PL AdTech, млн руб.', 'pl', ['APP', 'Instore digital', 'DMP+Online', 'DMP+Analytics', 'Кроссформатные пакеты',
+                                                                     'POSM', 'Other', 'MIP и Magnit Market', 'М+ поставщики', 'Gross Revenue']),
+      'Non-RN AdTech by direction': ('Не РН AdTech, млн руб.', 'nr', ['APP', 'Instore digital', 'DMP+Online', 'DMP+Analytics', 'Кроссформатные пакеты',
+                                                                     'POSM', 'Other', 'MIP и Magnit Market', 'М+', 'Итого не РН AdTech']),
+      'Total income by direction': ('Общий доход, млн руб.', 'tot', ['APP', 'Instore digital', 'DMP+Online', 'DMP+Analytics', 'Кроссформатные пакеты',
+                                                                    'POSM', 'Other', 'MIP и Magnit Market', 'М+', 'Общий доход'])}
+for nm, (head, kind, rows) in TB.items():
+    t = shape(s7, nm).table
+    assert [t.cell(0, c).text for c in range(6)] == [head, 'Сен 2026', 'Окт 2026', '', '10М 2026', 'Доля 10М'], nm
+    assert [t.cell(r, 0).text for r in range(1, 11)] == rows, (nm, [t.cell(r, 0).text for r in range(1, 11)])
+    for c, h in ((1, 'Окт 2026'), (2, 'Ноя 2026'), (4, '11М 2026'), (5, 'Доля 11М')): put(t.cell(0, c), h)
+    tot11 = sum(dval(rows[-1], m, kind) for m in M11)
+    for r, k in enumerate(rows, 1):
+        v11 = sum(dval(k, m, kind) for m in M11)
+        put(t.cell(r, 1), numt(dval(k, OCT, kind))); put(t.cell(r, 2), numt(dval(k, NOV, kind))); put(t.cell(r, 4), numt(v11))
+        put(t.cell(r, 5), share(v11, tot11))
+    assert abs(sum(sum(dval(k, m, kind) for m in M11) for k in rows[:-1]) - tot11) < 1e-6, nm
+rep(shape(s7, 'Текст 1'), 'Фактическая выручка по направлениям октябрь и 10М', 'Фактическая выручка по направлениям ноябрь и 11М')
+# chart Jan-Nov: APP, Instore digital, DMP, the rest; 'label' = invisible series carrying the month totals
+C_ = '{http://schemas.openxmlformats.org/drawingml/2006/chart}'; A_ = '{http://schemas.openxmlformats.org/drawingml/2006/main}'
+ch = shape(s7, 'Revenue by direction').chart; cs = ch._chartSpace
+sers = cs.findall('.//' + C_ + 'ser')
+assert [s_.find(C_ + 'tx').find('.//' + C_ + 'v').text for s_ in sers] == ['APP', 'Instore digital', 'DMP', 'Прочее и М+ поставщики', 'label']
+MON = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя']
+VAL = [[dval('APP', m, 'pl') for m in M11], [dval('Instore digital', m, 'pl') for m in M11], [dval('DMP', m, 'pl') for m in M11]]
+VAL.append([PL['Gross'][m] - VAL[0][m] - VAL[1][m] - VAL[2][m] for m in M11]); VAL.append([150] * 11)
+def set_cache(cache, values):
+    for pt in cache.findall(C_ + 'pt'): cache.remove(pt)
+    cache.find(C_ + 'ptCount').set('val', str(len(values)))
+    for i, v in enumerate(values):
+        pt = etree.SubElement(cache, C_ + 'pt'); pt.set('idx', str(i)); etree.SubElement(pt, C_ + 'v').text = str(v)
+for k, s_ in enumerate(sers):
+    set_cache(s_.find(C_ + 'cat').find('.//' + C_ + 'strCache'), MON)
+    set_cache(s_.find(C_ + 'val').find('.//' + C_ + 'numCache'), [round(v, 1) for v in VAL[k]])
+    for f in s_.iter(C_ + 'f'):
+        if re.fullmatch(r"Sheet1!\$[A-F]\$2:\$[A-F]\$11", f.text): f.text = f.text[:-2] + '12'
+lb = sers[4].find(C_ + 'dLbls'); dl = lb.findall(C_ + 'dLbl'); assert [int(x.find(C_ + 'idx').get('val')) for x in dl] == list(range(10))
+new = copy.deepcopy(dl[-1]); new.find(C_ + 'idx').set('val', '10')
+for u in new.iter('{http://schemas.microsoft.com/office/drawing/2014/chart}uniqueId'): u.set('val', '{%s}' % str(uuid.uuid4()).upper())
+dl[-1].addnext(new)
+for i, x in enumerate(lb.findall(C_ + 'dLbl')): x.find('.//' + A_ + 't').text = num(PL['Gross'][i])
+wbx = openpyxl.load_workbook(io.BytesIO(ch.part.chart_workbook.xlsx_part.blob)); ws = wbx.worksheets[0]
+assert [ws.cell(1, j).value for j in range(2, 7)] == ['APP', 'Instore digital', 'DMP', 'Прочее и М+ поставщики', 'label']
+for i, mo in enumerate(MON, 2):
+    ws.cell(i, 1, mo)
+    for k in range(5): ws.cell(i, k + 2, round(VAL[k][i - 2], 1))
+bio = io.BytesIO(); wbx.save(bio); ch.part.chart_workbook.update_from_xlsx_blob(bio.getvalue())
+# comment: November vs October by direction
+cm = shape(s7, 'TextBox 25').text_frame.paragraphs
+assert [pa.text[:8] for pa in cm] == ['Коммента', 'Октябрь:', 'Other +1', 'снижение']
+g_o, g_n = PL['Gross'][OCT], PL['Gross'][NOV]
+para_text(cm[1], f'Ноябрь: {num(g_n)} млн руб. ({sgn(g_n - g_o)} млн руб., {sgn((g_n / g_o - 1) * 100)}% к октябрю)')
+ROWS7 = TB['Google Shape;326;p48'][2][:-1]
+dd = sorted(((dval(k, NOV, 'pl') - dval(k, OCT, 'pl'), k) for k in ROWS7), reverse=True)
+low = lambda k: 'кроссформатные пакеты' if k == 'Кроссформатные пакеты' else k            # mid-sentence
+up = [f'{low(k)} {sgn(v)} млн руб.' for v, k in dd if round(v) > 0]
+dn = [f'{low(k)} ({sgn(v)})' for v, k in sorted(dd) if round(v) < 0]
+para_text(cm[2], ', '.join(up) + ';'); para_text(cm[3], 'снижение: ' + ', '.join(dn) + ' млн руб.')
+rep(shape(s7, 'Rounded Rectangle 4'), '179 млн руб. в октябре, 1 472 млн руб. за 10М. ',
+    f'{num(RT[NOV])} млн руб. в ноябре (на уточнении), {num(sum(RT[:11]))} млн руб. за 11М. ')
 # language of every run, properties
 for sl in p.slides:
     for sh in sl.shapes:
