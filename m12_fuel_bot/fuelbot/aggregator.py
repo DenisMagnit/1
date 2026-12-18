@@ -30,6 +30,7 @@ FRESH_TAU_H = {"yandex": 1.5, "gdebenz": 1.5}
 DEFAULT_TAU_H = 3.0
 MAX_STATUS_AGE_H = 6.0     # старше — статус не учитываем
 MAX_QUEUE_AGE_H = 1.5      # очередь быстро устаревает
+CONFIRMED_MAX_AGE_MIN = 180  # «подтверждено» — отметка «есть» не старше 3 ч
 
 # Приоритет источника для стабильного ключа станции.
 _KEY_PRIORITY = ["gazpromneft", "lukoil", "tatneft", "osm", "yandex", "gdebenz"]
@@ -63,9 +64,14 @@ class Verdict:
     note: str | None = None
     evidence: list[Evidence] = field(default_factory=list)
 
+    newest_yes_age_min: int | None = None  # самая свежая отметка «есть» по 95+
+
     @property
     def confirmed(self) -> bool:
-        return self.status == Avail.YES and not self.conflict
+        """«Есть» по отметке не старше CONFIRMED_MAX_AGE_MIN: на такое можно планировать заправку."""
+        return (self.status == Avail.YES and not self.conflict
+                and self.newest_yes_age_min is not None
+                and self.newest_yes_age_min <= CONFIRMED_MAX_AGE_MIN)
 
     @property
     def probable(self) -> bool:
@@ -88,6 +94,9 @@ class Station:
     @property
     def title(self) -> str:
         base = brand_title(self.brand, self.name)
+        if not self.brand and self.name and "азс" not in self.name.lower():
+            nm = self.name.strip()
+            return f"АЗС «{nm}»" if len(nm) <= 40 else "АЗС"
         if self.name and self.brand and self.name.lower() not in base.lower():
             nm = self.name.strip()
             if len(nm) <= 40:
@@ -135,6 +144,9 @@ def compute_verdict(reports: list[StationReport], now: datetime | None = None) -
             scores[o][f.status] += w
             v.evidence.append(Evidence(r.source, f.status, f.label, int(age * 60)))
             newest = age if newest is None else min(newest, age)
+            if f.status == Avail.YES:
+                m = int(age * 60)
+                v.newest_yes_age_min = m if v.newest_yes_age_min is None else min(v.newest_yes_age_min, m)
         if (r.queue_min is not None or r.queue_text) and age <= MAX_QUEUE_AGE_H:
             if queue_best is None or age < queue_best[0]:
                 queue_best = (age, r)

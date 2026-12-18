@@ -45,7 +45,9 @@ class Route:
                  places: list[Place] | None = None, km_offset: float = 0.0,
                  forward_label: str = "на восток", backward_label: str = "на Москву",
                  junctions: list[float] | None = None,
-                 km_marks: list[tuple[float, float]] | None = None):
+                 km_marks: list[tuple[float, float]] | None = None,
+                 divided_until_km: float | None = None,
+                 origin: str | None = None, destination: str | None = None):
         if len(points) < 2:
             raise ValueError("route needs at least 2 points")
         self.name = name
@@ -58,6 +60,10 @@ class Route:
         self.junctions = sorted(junctions or [])  # км развязок (съездов)
         # Пары (км по полилинии, км по столбам) для показа «как на знаках».
         self.km_marks = sorted((float(a), float(b)) for a, b in (km_marks or []))
+        # До какого км трасса с разделительной полосой (М-12); дальше — обычная дорога.
+        self.divided_until_km = divided_until_km
+        self.origin = origin
+        self.destination = destination
         lat0 = sum(p[0] for p in points) / len(points)
         self._kx = math.cos(math.radians(lat0)) * 111_320.0  # м на градус долготы
         self._ky = 110_574.0                                 # м на градус широты
@@ -86,7 +92,9 @@ class Route:
                    places=places, km_offset=data.get("km_offset", 0.0),
                    forward_label=data.get("forward_label", "на восток"),
                    backward_label=data.get("backward_label", "на Москву"),
-                   junctions=data.get("junctions"), km_marks=data.get("km_marks"))
+                   junctions=data.get("junctions"), km_marks=data.get("km_marks"),
+                   divided_until_km=data.get("divided_until_km"),
+                   origin=data.get("origin"), destination=data.get("destination"))
 
     # --- привязка ---------------------------------------------------------
     def _candidate_segments(self, x: float, y: float, radius_m: float) -> list[int]:
@@ -132,6 +140,13 @@ class Route:
         (a_lat, a_lon), (b_lat, b_lon) = self.points[i], self.points[i + 1]
         return a_lat + t * (b_lat - a_lat), a_lon + t * (b_lon - a_lon)
 
+    def is_divided(self, km: float) -> bool:
+        """Магистраль с разделительной полосой: встречную сторону не пересечь, съезды — по развязкам."""
+        return self.divided_until_km is None or km <= self.divided_until_km + 0.5
+
+    def end_name(self, direction: int) -> str | None:
+        return self.destination if direction > 0 else self.origin
+
     def nearest_junction_km(self, km: float) -> float | None:
         if not self.junctions:
             return None
@@ -139,21 +154,27 @@ class Route:
         cands = [self.junctions[j] for j in (i - 1, i) if 0 <= j < len(self.junctions)]
         return min(cands, key=lambda j: abs(j - km))
 
-    def sign_km(self, km: float) -> int:
-        """Километр для показа водителю: по столбам, если есть привязка, иначе со сдвигом."""
+    def sign_km(self, km: float) -> int | None:
+        """Километр по придорожным столбам, если рядом (±30 км) есть надёжная привязка, иначе None."""
         marks = self.km_marks
         if not marks:
-            return int(round(km + self.km_offset))
-        if km <= marks[0][0]:
-            return int(round(km + marks[0][1] - marks[0][0]))
-        if km >= marks[-1][0]:
-            return int(round(km + marks[-1][1] - marks[-1][0]))
+            return None
         i = bisect.bisect_right([m[0] for m in marks], km) - 1
-        (a, sa), (b, sb) = marks[i], marks[i + 1]
-        # Если нумерация на участке «перезапускается», не интерполируем через разрыв.
-        if abs((sb - sa) - (b - a)) > 15:
-            return int(round(km + sa - a))
-        return int(round(sa + (km - a) * (sb - sa) / (b - a)))
+        cands = [marks[j] for j in (i, i + 1) if 0 <= j < len(marks)]
+        near = min(cands, key=lambda m: abs(m[0] - km))
+        if abs(near[0] - km) > 30:
+            return None
+        if 0 <= i < len(marks) - 1:
+            (a, sa), (b, sb) = marks[i], marks[i + 1]
+            # Внутри согласованного участка (сдвиг не меняется) — интерполируем.
+            if b > a and abs((sb - sa) - (b - a)) <= 2 and a <= km <= b:
+                return int(round(sa + (km - a) * (sb - sa) / (b - a)))
+        return int(round(km + near[1] - near[0]))
+
+    def km_label(self, km: float) -> str:
+        """Км от начала маршрута по карте (у МКАД). Придорожные столбы на М-12 нумеруются
+        по участкам и расходятся с этим счётом на десятки км, поэтому их не смешиваем."""
+        return f"км {int(round(km + self.km_offset))}"
 
     def place_near(self, km: float, max_dist_km: float = 40.0) -> str | None:
         """Ближайший населённый пункт по километражу."""

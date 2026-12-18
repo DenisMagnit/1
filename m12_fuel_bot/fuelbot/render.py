@@ -37,6 +37,8 @@ def local_time(ts: float, tz_hours: int) -> str:
 
 def _station_icon(v: StationView) -> str:
     vd = v.st.verdict
+    if vd.status == Avail.YES and not vd.conflict and not vd.confirmed:
+        return "☑️"   # «есть», но отметке больше 3 ч
     if vd.status in ICON and not (vd.status == Avail.YES and vd.conflict):
         return ICON[vd.status]
     if vd.conflict:
@@ -85,8 +87,8 @@ def nav_link(v: StationView) -> str:
 
 def station_line(v: StationView, route: Route) -> str:
     st, vd = v.st, v.st.verdict
-    km = route.sign_km(st.proj.km)
-    head = f"{_station_icon(v)} <b>+{max(0.0, v.ahead_km):.0f} км</b> · км {km} · {escape(st.title)}"
+    km = route.km_label(st.proj.km)
+    head = f"{_station_icon(v)} <b>+{max(0.0, v.ahead_km):.0f} км</b> · {km} · {escape(st.title)}"
     bits = [_grades(v)]
     if vd.queue_min is not None:
         bits.append(f"очередь ~{vd.queue_min} мин")
@@ -121,7 +123,7 @@ def dashboard(plan: Plan, route: Route, now_ts: float, tz_hours: int = 3,
         return "\n".join(lines)
 
     place = route.place_near(pos.km)
-    where = f"км {route.sign_km(pos.km)}" + (f" ({escape(place)})" if place else "")
+    where = f"{route.km_label(pos.km)}" + (f" ({escape(place)})" if place else "")
     lines.append(f"⛽ <b>{escape(route.name)} {escape(dir_label)}</b> · {where}")
     if not plan.direction_known:
         lines.append("↔️ Направление пока не определено — считаю, что вы едете "
@@ -137,6 +139,11 @@ def dashboard(plan: Plan, route: Route, now_ts: float, tz_hours: int = 3,
         meta.append(f"{plan.speed_kmh:.0f} км/ч")
     lines.append("🕒 " + " · ".join(meta))
     lines.extend(_fuel_lines(plan, route))
+    if plan.remaining_km is not None and plan.end_name:
+        tail = ""
+        if plan.enough_to_end and plan.fuel_at_end_l is not None:
+            tail = f" — топлива хватит, на финише ~{plan.fuel_at_end_l:.0f} л ✅"
+        lines.append(f"🏁 До {escape(_genitive(plan.end_name))} ~{plan.remaining_km:.0f} км{tail}")
     lines.append("")
 
     if not plan.views:
@@ -146,7 +153,7 @@ def dashboard(plan: Plan, route: Route, now_ts: float, tz_hours: int = 3,
         for v in plan.views:
             lines.append(station_line(v, route))
         if plan.hidden_count:
-            lines.append(f"<i>…и ещё {plan.hidden_count} АЗС без свежих данных</i>")
+            lines.append(f"<i>…и ещё {plan.hidden_count} АЗС — без свежих данных или за пределами запаса хода</i>")
     if plan.opposite_count:
         lines.append(f"<i>На встречной стороне ещё {plan.opposite_count} АЗС — не показываю.</i>")
     lines.append("")
@@ -154,17 +161,25 @@ def dashboard(plan: Plan, route: Route, now_ts: float, tz_hours: int = 3,
     if plan.recommended:
         r = plan.recommended
         q = f", очередь ~{r.st.verdict.queue_min} мин" if r.st.verdict.queue_min is not None else ""
-        lines.append(f"👉 <b>Заправиться:</b> {escape(r.st.title)}, км {route.sign_km(r.st.proj.km)}, "
+        head = "Вероятнее всего (подтверждений моложе 3 ч нет)" if plan.recommended_stale else "Заправиться"
+        lines.append(f"👉 <b>{head}:</b> {escape(r.st.title)}, {route.km_label(r.st.proj.km)}, "
                      f"через {r.dist_km:.0f} км{q} · {nav_link(r)}")
     if plan.last_confirmed and plan.last_confirmed is not plan.recommended:
         lc = plan.last_confirmed
-        lines.append(f"🧭 Последняя подтверждённая в пределах запаса: км {route.sign_km(lc.st.proj.km)}"
+        lines.append(f"🧭 Последняя подтверждённая в пределах запаса: {route.km_label(lc.st.proj.km)}"
                      f" ({escape(lc.st.title)}), через {lc.dist_km:.0f} км · {nav_link(lc)}")
     if plan.stale:
         lines.append("⚠️ По АЗС впереди нет свежих (до 3 ч) отметок — статусы «по ассортименту».")
     if data_ts:
         lines.append(f"<i>Данные АЗС обновлены в {local_time(data_ts, tz_hours)}</i>")
     return "\n".join(lines).strip()
+
+
+_GENITIVE = {"Уфа": "Уфы", "Москва": "Москвы", "Казань": "Казани", "Екатеринбург": "Екатеринбурга"}
+
+
+def _genitive(name: str) -> str:
+    return _GENITIVE.get(name, name)
 
 
 def _fuel_lines(plan: Plan, route: Route | None = None) -> list[str]:
@@ -178,7 +193,7 @@ def _fuel_lines(plan: Plan, route: Route | None = None) -> list[str]:
         end_km = plan.pos.km + plan.direction * (plan.range_km - plan.approach_km)
         end_km = max(0.0, min(route.length_km, end_km))
         place = route.place_near(end_km)
-        tail = f"до ~км {route.sign_km(end_km)}" + (f" ({escape(place)})" if place else "")
+        tail = f"до {route.km_label(end_km)}" + (f" ({escape(place)})" if place else "")
         if plan.speed_kmh and plan.speed_kmh >= 30:
             tail += f", ≈{fmt_dur(int(plan.range_km / plan.speed_kmh * 60))} при текущей скорости"
         out.append(f"    {tail}")

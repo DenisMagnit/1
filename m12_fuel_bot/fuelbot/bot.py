@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import signal
 import ssl
 import time
 from html import escape
@@ -14,7 +15,7 @@ import httpx
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup,
                            KeyboardButton, LinkPreviewOptions, Message, ReplyKeyboardMarkup)
@@ -38,7 +39,7 @@ BTN_ADD = "➕ Долил литры"
 BTN_LEVEL = "🛢 Сколько в баке"
 BTN_POINT = "📍 Отправить точку"
 
-HELP = """<b>Бот следит за АИ-95+ на М-12 по вашей геопозиции.</b>
+HELP = """<b>Бот следит за АИ-95+ на маршруте Москва — М-12 — Уфа по вашей геопозиции.</b>
 
 <b>1. Машина:</b> /car 50 8.5 — бак 50 л, расход 8,5 л/100 км на трассе (резерв по умолчанию 6 л; свой — третьим числом: /car 50 8.5 8).
 <b>2. Остаток:</b> /fuel 35 · /fuel 60% · /fuel 1/2 · /fuel полный · /fuel 280 км (бортовой запас хода).
@@ -47,7 +48,7 @@ HELP = """<b>Бот следит за АИ-95+ на М-12 по вашей гео
 <b>Заправки:</b> /refuel полный — залили до полного; /refuel полный 42 — до полного, вошло 42 л (бот уточнит реальный расход); /refuel 20 — долили 20 л.
 <b>Прочее:</b> /status — свежая сводка · /dir — направление (вперёд/назад/авто) · /sources — состояние источников · /pause и /resume — выключить/включить уведомления.
 
-Статусы: ✅ есть · 🟡 мало, лимит или данные противоречат друг другу · ❌ нет · ❔ свежих данных нет, но 95+ в ассортименте.
+Статусы: ✅ есть (отметка до 3 ч) · ☑️ «есть» было 3–6 ч назад · 🟡 мало, лимит или данные противоречат друг другу · ❌ нет · ❔ свежих данных нет, но 95+ в ассортименте.
 Источники: ГдеБенз (отметки водителей: наличие, очереди, лимиты), сайт Лукойла (ассортимент, неработающие АЗС), OpenStreetMap (все АЗС у трассы). Отметки старше 6 часов не учитываются."""
 
 
@@ -169,10 +170,10 @@ class App:
                 nxt = plan.recommended
                 tail = ""
                 if nxt and nxt.st.key != u.rec_key:
-                    tail = (f" Новая рекомендация: {nxt.st.title}, км {self.route.sign_km(nxt.st.proj.km)}, "
+                    tail = (f" Новая рекомендация: {nxt.st.title}, {self.route.km_label(nxt.st.proj.km)}, "
                             f"через {nxt.dist_km:.0f} км.")
                 await self.bot.send_message(u.chat_id, render.alert_text(
-                    f"На {st.title} (км {self.route.sign_km(st.proj.km)}) АИ-95+ больше нет по свежим "
+                    f"На {st.title} ({self.route.km_label(st.proj.km)}) АИ-95+ больше нет по свежим "
                     f"отметкам.{tail}", "warn"))
             if st:
                 u.rec_status = st.verdict.status.value
@@ -257,7 +258,12 @@ class App:
                                f"<code>{m.from_user.id if m.from_user else '?'}</code>")
                 return
             await self.user(m.chat.id)
-            await m.answer(HELP, reply_markup=main_keyboard())
+            text = HELP
+            if not self.s.allowed_users and m.from_user:
+                text += ("\n\n⚠️ Сейчас бот отвечает всем. Ваш Telegram ID: "
+                         f"<code>{m.from_user.id}</code> — впишите его в ALLOWED_USERS в файле .env "
+                         "на сервере и перезапустите бота.")
+            await m.answer(text, reply_markup=main_keyboard())
 
         @r.message(Command("car"))
         async def car(m: Message, command: CommandObject) -> None:
@@ -537,6 +543,12 @@ class App:
             else:
                 await self.storage.save_user(u)
 
+    async def _stop_polling(self) -> None:
+        try:
+            await self.dp.stop_polling()
+        except RuntimeError:
+            pass  # polling ещё не запущен (ждём сеть)
+
     # --- запуск --------------------------------------------------------------
     async def run(self) -> None:
         await self.storage.open()
@@ -545,9 +557,34 @@ class App:
             self.users[u.chat_id] = u
         tasks = [asyncio.create_task(self.collector_loop()), asyncio.create_task(self.eval_loop())]
         try:
-            await self.bot.delete_webhook(drop_pending_updates=False)
-            await self.dp.start_polling(self.bot, allowed_updates=["message", "edited_message",
-                                                                   "callback_query"])
+            try:
+                await self.bot.delete_webhook(drop_pending_updates=False)
+            except Exception as e:  # noqa: BLE001 — сеть может быть недоступна; polling сам переподключится
+                log.warning("delete_webhook failed: %s", e)
+            stop = asyncio.Event()
+
+            def on_signal() -> None:
+                stop.set()
+                asyncio.ensure_future(self._stop_polling())
+
+            loop = asyncio.get_running_loop()
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                try:
+                    loop.add_signal_handler(sig, on_signal)
+                except (NotImplementedError, RuntimeError):
+                    pass
+            while not stop.is_set():
+                try:
+                    await self.dp.start_polling(self.bot, handle_signals=False,
+                                                allowed_updates=["message", "edited_message",
+                                                                 "callback_query"])
+                    break
+                except TelegramNetworkError as e:
+                    log.warning("Telegram недоступен (%s) — повтор через 30 с", e)
+                    try:
+                        await asyncio.wait_for(stop.wait(), 30)
+                    except asyncio.TimeoutError:
+                        pass
         finally:
             for t in tasks:
                 t.cancel()

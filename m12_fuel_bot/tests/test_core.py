@@ -162,3 +162,34 @@ def test_jitter_does_not_add_distance():
     tr.update(ROUTE, 0, LAT, lon_at(100))
     d = tr.update(ROUTE, 60, LAT + 0.0001, lon_at(100))
     assert d == 0.0
+
+
+def test_undivided_tail_and_destination():
+    # Та же прямая, но с 300-го км — обычная дорога, а конец маршрута — «Уфа».
+    route = Route(PTS, places=[Place(0, "Москва")], junctions=[0, 100, 200, 300],
+                  divided_until_km=300, origin="Москва", destination="Уфа")
+    stations = merge_reports([
+        rep("yandex", "m", 250, north_m=150, status=Avail.YES),   # М-12, встречка
+        rep("yandex", "r", 350, north_m=150, status=Avail.YES),   # обычная дорога, «через дорогу»
+        rep("yandex", "s", 340, north_m=-2500, status=Avail.YES), # в стороне от обычной дороги
+    ], route)
+    car = Car(tank_l=50, consumption_l100=10, reserve_l=5)
+    fuel = FuelState()
+    fuel.set_level(20, car)
+    tr = Tracker()
+    tr.update(route, 0, LAT, lon_at(198))
+    tr.update(route, 80, LAT, lon_at(200))
+    plan = build_plan(route, stations, tr.position(route, 90), tr.effective_direction, car, fuel)
+    keys = [v.st.key for v in plan.views]
+    assert "yandex:m" not in keys and plan.opposite_count == 1
+    assert "yandex:r" in keys
+    side = next(v for v in plan.views if v.st.key == "yandex:s")
+    assert 5 < side.detour_km < 8            # без крюка через развязку: просто туда-обратно
+    left = route.length_km - 200
+    assert plan.end_name == "Уфа" and abs(plan.remaining_km - left) < 0.5
+    assert not plan.enough_to_end            # 150 км запаса на ~400 км — не хватит
+
+    fuel.set_level(50, car)                  # 450 км без резерва — хватит до Уфы
+    plan = build_plan(route, stations, tr.position(route, 90), tr.effective_direction, car, fuel)
+    assert plan.enough_to_end and plan.alerts == [] and plan.recommended is None
+    assert f"До Уфы ~{left:.0f} км — топлива хватит" in dashboard(plan, route, 90)

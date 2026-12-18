@@ -9,9 +9,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import heapq
 import json
 import math
+import os
 import re
 import statistics
 import sys
@@ -32,16 +34,36 @@ UA = "m12-fuel-bot/1.0 (personal route builder)"
 
 
 def overpass(query: str, timeout: int = 300) -> dict:
+    cache_dir = os.environ.get("OVERPASS_CACHE")
+    cache = None
+    if cache_dir:
+        cache = Path(cache_dir) / (hashlib.sha1(query.encode()).hexdigest() + ".json")
+        if cache.exists():
+            return json.loads(cache.read_text(encoding="utf-8"))
+    data = _overpass_fetch(query, timeout)
+    if cache:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(data), encoding="utf-8")
+    return data
+
+
+def _overpass_fetch(query: str, timeout: int) -> dict:
     last = None
     for url in OVERPASS:
         for attempt in range(3):
             try:
                 r = httpx.post(url, data={"data": query}, timeout=timeout + 30, headers={"User-Agent": UA})
                 if r.status_code == 200:
-                    return r.json()
-                last = f"{url}: HTTP {r.status_code} {r.text[:200]}"
+                    try:
+                        return r.json()
+                    except ValueError:  # зеркало ответило ошибкой в HTML/XML
+                        last = f"{url}: не JSON: {r.text[:300]}"
+                else:
+                    last = f"{url}: HTTP {r.status_code} {r.text[:200]}"
+                print(f"overpass: {last}", file=sys.stderr)
             except httpx.HTTPError as e:
                 last = f"{url}: {e}"
+                print(f"overpass: {last}", file=sys.stderr)
             time.sleep(5 * (attempt + 1))
     raise SystemExit(f"Overpass недоступен: {last}")
 
@@ -62,7 +84,7 @@ out geom;"""
     return [e for e in overpass(q)["elements"] if e["type"] == "way"]
 
 
-def build_graph(ways: list[dict]):
+def build_graph(ways: list[dict], include_links: bool = False):
     coords: dict[int, tuple[float, float]] = {}
     adj: dict[int, list[tuple[int, float]]] = {}
     endpoints: set[int] = set()
@@ -72,9 +94,10 @@ def build_graph(ways: list[dict]):
             continue
         tags = w.get("tags", {})
         hw = tags.get("highway", "")
-        if hw.endswith("_link"):
+        if hw.endswith("_link") and not include_links:
             continue
-        oneway = tags.get("oneway") in ("yes", "1", "true") or hw == "motorway" and tags.get("oneway") != "no"
+        oneway = tags.get("oneway") in ("yes", "1", "true") or (
+            hw in ("motorway", "motorway_link") and tags.get("oneway") != "no")
         reverse = tags.get("oneway") == "-1"
         for n, g in zip(nodes, geom):
             coords[n] = (g["lat"], g["lon"])
@@ -129,6 +152,73 @@ def shortest_path(adj, start: int, goal: int) -> list[int]:
     return path[::-1]
 
 
+def multi_shortest_path(adj, starts: dict[int, float], goals: set[int]) -> list[int]:
+    """Дейкстра от нескольких стартов (со стартовым штрафом) до ближайшей из целей."""
+    dist = dict(starts)
+    prev: dict[int, int] = {}
+    pq = [(d, n) for n, d in starts.items()]
+    heapq.heapify(pq)
+    while pq:
+        d, u = heapq.heappop(pq)
+        if d > dist.get(u, math.inf):
+            continue
+        if u in goals:
+            path = [u]
+            while path[-1] in prev:
+                path.append(prev[path[-1]])
+            return path[::-1]
+        for v, w in adj.get(u, ()):
+            nd = d + w
+            if nd < dist.get(v, math.inf):
+                dist[v] = nd
+                prev[v] = u
+                heapq.heappush(pq, (nd, v))
+    raise SystemExit("Не нашёл дорогу от трассы до пункта назначения")
+
+
+def _nearest_nodes(coords, lat, lon, radius_m, limit=12):
+    near = sorted((haversine_m(lat, lon, *c), n) for n, c in coords.items()
+                  if abs(c[0] - lat) < radius_m / 90_000 and abs(c[1] - lon) < radius_m / 50_000)
+    return [(n, d) for d, n in near[:limit] if d <= radius_m]
+
+
+def branch_to_destination(pts: list[tuple[float, float]], exit_near: tuple[float, float],
+                          dest: tuple[float, float]) -> tuple[list[tuple[float, float]], float]:
+    """М-12 до съезда + путь по дорогам OSM до пункта назначения.
+
+    Возвращает новую полилинию и км, до которого идёт трасса с разделительной полосой.
+    """
+    main = Route(pts)
+    pe = main.project(*exit_near, max_offset_m=30_000)
+    if pe is None:
+        raise SystemExit("Точка съезда далеко от М-12")
+    start_km = max(0.0, pe.km - 40.0)
+    s_lat, s_lon = main.point_at_km(start_km)
+    lats = [s_lat, exit_near[0], dest[0]]
+    lons = [s_lon, exit_near[1], dest[1]]
+    bbox = (min(lats) - 0.15, min(lons) - 0.2, max(lats) + 0.15, max(lons) + 0.2)
+    q = f"""[out:json][timeout:300];
+way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link)$"]({bbox[0]:.4f},{bbox[1]:.4f},{bbox[2]:.4f},{bbox[3]:.4f});
+out geom;"""
+    ways = [e for e in overpass(q)["elements"] if e["type"] == "way"]
+    print(f"branch ways: {len(ways)}", file=sys.stderr)
+    coords, adj = build_graph(ways, include_links=True)
+    # На прямых участках узлы OSM редкие (до километра) — берём кандидатов в радиусе 1,5 км.
+    starts = {n: d * 2 for n, d in _nearest_nodes(coords, s_lat, s_lon, 1500, limit=20)}
+    goals = {n for n, _ in _nearest_nodes(coords, *dest, 3000)}
+    if not starts or not goals:
+        raise SystemExit("Не нашёл узлы дорог у трассы или у пункта назначения")
+    path = multi_shortest_path(adj, starts, goals)
+    branch = [coords[n] for n in path]
+    # Где путь уходит с М-12: первая точка дальше 80 м от оси трассы.
+    exit_idx = next((i for i, c in enumerate(branch)
+                     if (main.project(*c, max_offset_m=2000) or pe).offset_m > 80), len(branch) - 1)
+    head = [p for p in pts if (main.project(*p, max_offset_m=10) or pe).km < start_km]
+    combined = simplify(head + branch)
+    divided_until = Route(simplify(head + branch[:exit_idx + 1])).length_km
+    return combined, divided_until
+
+
 def simplify(points: list[tuple[float, float]], tol_m: float = 15.0) -> list[tuple[float, float]]:
     """Дуглас–Пекер в локальной метрике."""
     if len(points) < 3:
@@ -164,9 +254,21 @@ def bbox_union(route: Route, pad_km: float) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ref", default="^(М-12|M-12|М12|M12)$", help="регулярка для ref отношения")
-    ap.add_argument("--relations", default="", help="id отношений через запятую (вместо поиска)")
+    ap.add_argument("--relations", default="12365842",
+                    help="id отношений OSM через запятую; 12365842 — М-12 «Восток». Пусто — искать по ref")
     ap.add_argument("--corridor-m", type=float, default=5000)
+    ap.add_argument("--overpass", default="", help="URL зеркала Overpass, которое пробовать первым")
+    ap.add_argument("--to", default="", help="пункт назначения после съезда: «Уфа:54.7388,55.9721»")
+    ap.add_argument("--exit-near", default="", help="примерное место съезда с М-12: «55.485,54.870»")
+    ap.add_argument("--forward-label", default="", help="подпись направления «туда», например «на Уфу»")
+    ap.add_argument("--preset", choices=["ufa", "full"], default="ufa",
+                    help="ufa — Москва → съезд у Дюртюлей → Уфа (по умолчанию); full — вся М-12")
     args = ap.parse_args()
+    if args.preset == "ufa" and not args.to:
+        args.to, args.exit_near = "Уфа:54.7388,55.9721", "55.485,54.870"
+        args.forward_label = args.forward_label or "на Уфу"
+    if args.overpass:
+        OVERPASS.insert(0, args.overpass)
 
     if args.relations:
         rel_ids = [int(x) for x in args.relations.split(",")]
@@ -184,19 +286,27 @@ def main() -> None:
     goal = max(coords, key=lambda n: coords[n][1])    # самая восточная — конец трассы
     path = shortest_path(adj, start, goal)
     pts = simplify([coords[n] for n in path])
+    divided_until = None
+    destination = None
+    if args.to:
+        destination, xy = args.to.split(":")
+        dest = tuple(float(x) for x in xy.split(","))
+        exit_near = tuple(float(x) for x in args.exit_near.split(","))
+        pts, divided_until = branch_to_destination(pts, exit_near, dest)
+        print(f"branch: М-12 до км {divided_until:.0f}, дальше до «{destination}»", file=sys.stderr)
     route = Route(pts)
     print(f"route: {route.length_km:.0f} km, {len(pts)} pts", file=sys.stderr)
 
     # Населённые пункты, развязки, километровые столбы, АЗС.
     tiles = bbox_union(route, pad_km=20)
-    places_q = "[out:json][timeout:300];\n(\n" + tiles.replace("{stmt}", 'node["place"~"^(city|town)$"]') + "\n);\nout tags center;"
+    places_q = "[out:json][timeout:300];\n(\n" + tiles.replace("{stmt}", 'node["place"~"^(city|town)$"]') + "\n);\nout center;"
     tiles5 = bbox_union(route, pad_km=args.corridor_m / 1000 + 1)
     fuel_q = ("[out:json][timeout:300];\n(\n" + tiles5.replace("{stmt}", 'nwr["amenity"="fuel"]') +
-              "\n);\nout tags center;")
+              "\n);\nout center;")
     tiles1 = bbox_union(route, pad_km=1)
     misc_q = ("[out:json][timeout:300];\n(\n" +
               tiles1.replace("{stmt}", 'node["highway"~"^(motorway_junction|milestone)$"]') +
-              "\n);\nout tags;")
+              "\n);\nout;")
 
     places = []
     for e in overpass(places_q)["elements"]:
@@ -208,7 +318,8 @@ def main() -> None:
         if pr is None:
             continue
         limit = 25_000 if t.get("place") == "city" else 12_000
-        if pr.offset_m <= limit:
+        at_end = pr.km < 1.0 or pr.km > route.length_km - 1.0
+        if pr.offset_m <= limit and not (at_end and pr.offset_m > 3000):
             places.append({"km": round(pr.km, 1), "name": name})
     time.sleep(3)
 
@@ -220,7 +331,8 @@ def main() -> None:
             continue
         if t.get("highway") == "motorway_junction" and pr.offset_m < 60:
             junctions.append(round(pr.km, 2))
-        elif t.get("highway") == "milestone" and pr.offset_m < 150:
+        elif (t.get("highway") == "milestone" and pr.offset_m < 40
+              and (divided_until is None or pr.km <= divided_until)):
             m = re.match(r"^\s*(\d+(?:[.,]\d+)?)", t.get("distance", "") or t.get("pk", "") or "")
             if m:
                 marks.append((pr.km, float(m.group(1).replace(",", "."))))
@@ -242,20 +354,28 @@ def main() -> None:
                          "brand": t.get("brand"), "name": t.get("name"), "operator": t.get("operator"),
                          "octanes": octanes, "km": round(pr.km, 2), "offset_m": round(pr.offset_m)})
 
-    # Привязка к столбам: кусочно-линейная по медианам в окнах по 50 км.
+    # Привязка к столбам: только участки, где ≥4 столба в окне 50 км дают один и тот же сдвиг
+    # (±1,5 км). Там, где столбов мало или они противоречат, бот покажет «~км от начала трассы».
     km_marks = []
-    if len(marks) >= 5:
-        marks.sort()
-        for w0 in range(0, int(route.length_km) + 50, 50):
-            diffs = [s - k for k, s in marks if w0 <= k < w0 + 50]
-            if len(diffs) >= 2:
-                km_marks.append([w0 + 25, round(w0 + 25 + statistics.median(diffs), 1)])
+    marks.sort()
+    for w0 in range(0, int(route.length_km) + 50, 50):
+        diffs = [s - k for k, s in marks if w0 <= k < w0 + 50]
+        if len(diffs) < 4:
+            continue
+        med = statistics.median(diffs)
+        good = [k for k, s in marks if w0 <= k < w0 + 50 and abs((s - k) - med) <= 1.5]
+        if len(good) >= 4 and len(good) >= 0.7 * len(diffs):
+            km_marks.append([round(min(good), 1), round(min(good) + med, 1)])
+            km_marks.append([round(max(good), 1), round(max(good) + med, 1)])
 
     out = {
         "name": "М-12",
         "source": f"OpenStreetMap relations {rel_ids}, built {time.strftime('%Y-%m-%d')}",
-        "forward_label": "от Москвы",
+        "forward_label": args.forward_label or "от Москвы",
         "backward_label": "на Москву",
+        "destination": destination,
+        "origin": "Москва",
+        "divided_until_km": round(divided_until, 2) if divided_until else None,
         "length_km": round(route.length_km, 1),
         "km_marks": km_marks,
         "places": sorted(places, key=lambda p: p["km"]),
