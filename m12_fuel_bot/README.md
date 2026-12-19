@@ -80,14 +80,23 @@ Telegram-бот следит за наличием АИ-95 и выше и за �
    ```bash
    tar xzf m12_fuel_bot.tar.gz && cd m12_fuel_bot && sudo bash deploy/install.sh
    ```
-   Скрипт ставит Docker, спрашивает токен, проверяет доступ к Telegram и сайтам АЗС и запускает бота. Бот сам перезапускается после перезагрузки сервера.
-4. **Только для вас.** Напишите боту `/start`, он покажет ваш Telegram ID. Впишите его в `ALLOWED_USERS=` в файле `m12_fuel_bot/.env` (например, `nano .env`) и перезапустите: `docker compose up -d`.
+   Скрипт при нехватке памяти добавляет подкачку, спрашивает токен, проверяет доступ к Telegram и сайтам АЗС и запускает бота: в Docker, а если Docker на сервере не работает (бывает на дешёвых тарифах), — как системную службу `m12bot`. Бот сам перезапускается после перезагрузки сервера. В конце скрипт пишет, как перезапускать бота и смотреть логи в выбранном режиме.
+4. **Только для вас.** Напишите боту `/start`, он покажет ваш Telegram ID. Впишите его в `ALLOWED_USERS=` в файле `m12_fuel_bot/.env` (например, `nano .env`) и перезапустите бота командой из итога скрипта: `docker compose up -d` или `systemctl restart m12bot`.
 5. **Перед поездкой** в чате с ботом:
    - задайте машину: `/car <бак> <расход> [резерв]`;
    - задайте остаток: `/fuel …`;
    - включите 📎 → Геопозиция → «Транслировать геопозицию» → «Пока не выключу».
 
-Полезное на сервере (в папке `m12_fuel_bot`): логи — `docker compose logs -f --tail=50`, остановить — `docker compose down`, обновить после замены файлов — `docker compose up -d --build`.
+Полезное на сервере (в папке `m12_fuel_bot`):
+
+| | Docker | служба systemd |
+|---|---|---|
+| логи | `docker compose logs -f --tail=50` | `journalctl -u m12bot -f -n 50` |
+| перезапуск | `docker compose up -d` | `systemctl restart m12bot` |
+| остановить | `docker compose down` | `systemctl stop m12bot` |
+| обновить после замены файлов | `docker compose up -d --build` | `systemctl restart m12bot` |
+
+Режим записан в файле `.deploy_mode`.
 
 Без Docker: Python 3.11+, `pip install -r requirements.txt`, `python -m fuelbot`.
 
