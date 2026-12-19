@@ -1,0 +1,11 @@
+# Настройки для хостинга Amvera (https://docs.amvera.ru): сборка по Dockerfile из корня проекта.
+# Бот работает через long polling — входящий порт ему не нужен.
+meta:
+  environment: docker
+  toolchain:
+    name: docker
+build:
+  dockerfile: Dockerfile
+run:
+  persistenceMount: /data   # постоянное хранилище: здесь бот хранит свою базу (state.sqlite3)
+  containerPort: 80

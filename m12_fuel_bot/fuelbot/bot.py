@@ -261,8 +261,9 @@ class App:
             text = HELP
             if not self.s.allowed_users and m.from_user:
                 text += ("\n\n⚠️ Сейчас бот отвечает всем. Ваш Telegram ID: "
-                         f"<code>{m.from_user.id}</code> — впишите его в ALLOWED_USERS в файле .env "
-                         "на сервере и перезапустите бота.")
+                         f"<code>{m.from_user.id}</code> — добавьте настройку ALLOWED_USERS с этим числом "
+                         "(на Amvera — вкладка «Переменные», на своём сервере — файл .env) "
+                         "и перезапустите бота.")
             await m.answer(text, reply_markup=main_keyboard())
 
         @r.message(Command("car"))

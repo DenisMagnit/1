@@ -58,6 +58,9 @@ class Settings:
         s.allowed_users = _ids(os.environ.get("ALLOWED_USERS", ""))
         if os.environ.get("DB_PATH"):
             s.db_path = Path(os.environ["DB_PATH"])
+        elif os.environ.get("AMVERA") == "1":
+            # На Amvera переживает перезапуски только постоянное хранилище /data.
+            s.db_path = Path("/data/state.sqlite3")
         if os.environ.get("TZ_HOURS"):
             s.tz_hours = int(os.environ["TZ_HOURS"])
         if os.environ.get("SOURCES"):
