@@ -1,11 +1,14 @@
-# Настройки для хостинга Amvera (https://docs.amvera.ru): сборка по Dockerfile из корня проекта.
+# Настройки для хостинга Amvera (https://docs.amvera.ru): стандартное окружение Python + pip.
+# Amvera сама ставит зависимости из requirements.txt и запускает run.py.
 # Бот работает через long polling — входящий порт ему не нужен.
 meta:
-  environment: docker
+  environment: python
   toolchain:
-    name: docker
+    name: pip
+    version: 3.12
 build:
-  dockerfile: Dockerfile
+  requirementsPath: requirements.txt
 run:
+  scriptName: run.py
   persistenceMount: /data   # постоянное хранилище: здесь бот хранит свою базу (state.sqlite3)
   containerPort: 80

@@ -73,7 +73,7 @@ Telegram-бот следит за наличием АИ-95 и выше и за �
 
 1. Зарегистрируйтесь на amvera.ru.
 2. Создайте проект: тип «Приложение», регион — любой (long polling, на котором работает бот, работает и из «Москвы»), тариф «Начальный».
-3. Загрузите файлы из архива `m12_fuel_bot_amvera.zip` (содержимое папки `m12_fuel_bot`: `Dockerfile`, `amvera.yml`, `requirements.txt`, папки `fuelbot`, `tools`, `data`) — перетащите их в окно загрузки или отправьте через git (`git push` в репозиторий проекта).
+3. Загрузите файлы из архива `m12_fuel_bot_amvera.zip` (содержимое папки `m12_fuel_bot`: `amvera.yml`, `run.py`, `requirements.txt`, папки `fuelbot`, `tools`, `data`) — перетащите их в окно загрузки или отправьте через git (`git push` в репозиторий проекта). `amvera.yml` включает стандартное окружение Amvera «Python + pip»: зависимости ставятся из `requirements.txt`, запускается `run.py`.
 4. Во вкладке «Переменные» добавьте **секрет** `BOT_TOKEN` с токеном от @BotFather.
 5. Дождитесь сборки; в логе приложения должна появиться строка `Start polling`.
 6. Напишите боту `/start`, добавьте переменную `ALLOWED_USERS` с вашим Telegram ID и перезапустите проект.
@@ -148,7 +148,7 @@ fuelbot/
   sources/       адаптеры: gdebenz.py, lukoil.py
 tools/build_route.py  сборка маршрута (М-12 + съезд на Уфу) и базы АЗС из OpenStreetMap
 deploy/install.sh     установка на сервер Ubuntu одной командой
-amvera.yml            настройки для хостинга Amvera
+amvera.yml, run.py    настройки и точка входа для хостинга Amvera
 tests/                pytest: геометрия, бак, планировщик, парсеры (на реальных образцах), сквозной сценарий
 ```
 
