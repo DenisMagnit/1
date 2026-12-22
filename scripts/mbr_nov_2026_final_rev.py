@@ -57,7 +57,8 @@ for si, (s6, s7) in enumerate(zip(p6.slides, p7.slides), 1):
 # slide 8: the user's deck carries the remark added on 19.12
 c8 = [c for c in conflicts if c[0] == 8]; assert len(conflicts) == 1 and len(c8) == 1, conflicts
 sh8 = [sh for sh in SU[7].shapes if sh.name == c8[0][1]][0]
-runs_repl(sh8.text_frame.paragraphs[c8[0][2]], '; ноябрь на уточнении', ''); assert sh8.text_frame.paragraphs[c8[0][2]].text == c8[0][4].replace('; ноябрь на уточнении', '')
+rem8 = re.search(r'[;,] ноябрь на уточнении', c8[0][4]).group(0)                    # '; ...' (19.12) or the user's ', ...'
+runs_repl(sh8.text_frame.paragraphs[c8[0][2]], rem8, ''); assert sh8.text_frame.paragraphs[c8[0][2]].text == c8[0][4].replace(rem8, '')
 runs_repl(sh8.text_frame.paragraphs[c8[0][2]], re.search(r'\(([\d ]+) млн руб\.\)', c8[0][3]).group(1) + ' млн руб.',
           re.search(r'\(([\d ]+) млн руб\.\)', c8[0][5]).group(1) + ' млн руб.')
 assert sh8.text_frame.paragraphs[c8[0][2]].text == c8[0][5]
